@@ -1,0 +1,94 @@
+// src/core/redis/redis.service.ts
+import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import type { RedisClientType } from 'redis';
+
+@Injectable()
+export class RedisService implements OnModuleDestroy {
+  private readonly logger = new Logger(RedisService.name);
+
+  constructor(@Inject('REDIS_CLIENT') private readonly client: RedisClientType) {}
+
+  async onModuleDestroy() {
+    await this.client.disconnect();
+    this.logger.log('Redis disconnected');
+  }
+
+  async get(key: string): Promise<string | null> {
+    try {
+      return await this.client.get(key);
+    } catch (err) {
+      this.logger.error(`Redis GET error: ${key}`, err);
+      return null;
+    }
+  }
+  async getTTL(key: string): Promise<number> {
+    return await this.client.ttl(key);
+  }
+
+  async set(key: string, value: string, ttlSeconds?: number): Promise<void> {
+    try {
+      if (ttlSeconds) {
+        await this.client.set(key, value, { EX: ttlSeconds });
+      } else {
+        await this.client.set(key, value);
+      }
+    } catch (err) {
+      this.logger.error(`Redis SET error: ${key}`, err);
+    }
+  }
+
+  async del(...keys: string[]): Promise<void> {
+    try {
+      if (keys.length > 0) {
+        await this.client.del(keys);
+      }
+    } catch (err) {
+      this.logger.error(`Redis DEL error: ${keys.join(', ')}`, err);
+    }
+  }
+
+  async keys(pattern: string): Promise<string[]> {
+    try {
+      return await this.client.keys(pattern);
+    } catch (err) {
+      this.logger.error(`Redis KEYS error: ${pattern}`, err);
+      return [];
+    }
+  }
+
+  async exists(key: string): Promise<boolean> {
+    try {
+      const res = await this.client.exists(key);
+      return res === 1;
+    } catch (err) {
+      this.logger.error(`Redis EXISTS error: ${key}`, err);
+      return false;
+    }
+  }
+
+  async publish(channel: string, message: string) {
+    try {
+      await this.client.publish(channel, message);
+    } catch (err) {
+      this.logger.error(`Redis PUBLISH error: ${channel}`, err);
+    }
+  }
+
+  async subscribe(channel: string, handler: (message: string) => void) {
+    try {
+      await this.client.subscribe(channel, handler);
+      this.logger.log(`Subscribed to channel: ${channel}`);
+    } catch (err) {
+      this.logger.error(`Redis SUBSCRIBE error: ${channel}`, err);
+    }
+  }
+
+  async unsubscribe(channel: string) {
+    try {
+      await this.client.unsubscribe(channel);
+      this.logger.log(`Unsubscribed from channel: ${channel}`);
+    } catch (err) {
+      this.logger.error(`Redis UNSUBSCRIBE error: ${channel}`, err);
+    }
+  }
+}
