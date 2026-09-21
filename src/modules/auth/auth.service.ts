@@ -11,12 +11,16 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Constants, Error } from 'src/constants/common.constants';
 import { RedisService } from 'src/core/cache/redis-cache.service';
+import { AuthProvider } from 'src/core/enums/commom.enum';
 import { LoggerService } from 'src/core/logger/logger.service';
 import { User } from '../users/entities/user.entity';
 import { IUser } from '../users/interfaces/user.interface';
 import { UsersService } from '../users/users.service';
 import { RefreshTokenResponseDto } from './dto/jwt.dto';
 import { LoginResponseDto } from './dto/login.dto';
+import { RegisterDto } from './dto/social-login.dto';
+import { SocialAuthService, SocialProfile } from './social-auth.service';
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -24,7 +28,8 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly redisService: RedisService,
     private readonly loggerService: LoggerService,
-  ) {}
+    private readonly socialAuthService: SocialAuthService,
+  ) { }
 
   async login(email: string, password: string, { ipAddress, deviceInfo, userAgent }): Promise<LoginResponseDto> {
     try {
@@ -47,6 +52,11 @@ export class AuthService {
         });
         throw new NotFoundException(Error.EMAIL_OR_PASSWORD_ERROR);
       }
+      if (!user.password) {
+        throw new BadRequestException(
+          'Tài khoản này được đăng ký qua Google hoặc Facebook. Vui lòng đăng nhập bằng tài khoản mạng xã hội tương ứng hoặc thiết lập mật khẩu.',
+        );
+      }
       const passwordValid = await this.comparePasswords(password, user.password);
       if (!passwordValid) {
         await this.handleFailedLoginAttempt(email, user.id, ipAddress);
@@ -60,25 +70,14 @@ export class AuthService {
         });
         throw new ForbiddenException(Error.FORBIDDEN);
       }
-      const sessionID = this.generateSessionID();
-      const [token, refreshToken] = await Promise.all([
-        this.handleGenerateToken(user, sessionID),
-        this.handleGenerateRefreshToken(user, sessionID),
-      ]);
-      const cacheTTL = 7 * 24 * 60 * 60;
-      await Promise.all([
-        this.redisService.set(`user_session:${user.id}`, sessionID, cacheTTL),
-        this.redisService.set(`user_active:${user.id}`, user.isActive.toString()),
-        this.redisService.set(`refresh_token:${user.id}`, refreshToken.refresh_token, cacheTTL),
-        this.redisService.del(`failed_login_attempts:${email}`),
-      ]);
-      this.loggerService.logUserLogin(user.id, user.email, ipAddress, userAgent);
-      return this.buildLoginResponse(user, token, refreshToken);
+
+      return this.issueUserSession(user, ipAddress, userAgent);
     } catch (error) {
       if (
         error instanceof NotFoundException ||
         error instanceof UnauthorizedException ||
         error instanceof ForbiddenException ||
+        error instanceof BadRequestException ||
         error instanceof HttpException
       ) {
         throw error;
@@ -90,6 +89,156 @@ export class AuthService {
       });
       throw new InternalServerErrorException(Error.SOMETHING_WENT_WRONG);
     }
+  }
+
+  /**
+   * Register a new user with standard email/password
+   */
+  async register(
+    registerDto: RegisterDto,
+    { ipAddress, deviceInfo, userAgent }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
+  ): Promise<LoginResponseDto> {
+    this.loggerService.log('Đăng ký tài khoản', 'AuthService', {
+      email: registerDto.email,
+      ipAddress,
+      deviceInfo,
+    });
+
+    const user = await this.usersService.register(registerDto);
+    return this.issueUserSession(user, ipAddress, userAgent);
+  }
+
+  /**
+   * Login or Register via Google
+   * Unifies user identity if email matches an existing account
+   */
+  async loginWithGoogle(
+    token: string,
+    { ipAddress, deviceInfo, userAgent }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
+  ): Promise<LoginResponseDto> {
+    this.loggerService.log('Đăng nhập Google', 'AuthService', {
+      ipAddress,
+      deviceInfo,
+    });
+
+    const profile = await this.socialAuthService.verifyGoogleToken(token);
+    const user = await this.usersService.findOrCreateSocialUser(profile);
+
+    if (!user.isActive) {
+      this.loggerService.logAuthError('User không hoạt động', 'loginWithGoogle', {
+        userId: user.id,
+        email: user.email,
+      });
+      throw new ForbiddenException(Error.FORBIDDEN);
+    }
+
+    return this.issueUserSession(user, ipAddress, userAgent);
+  }
+
+  /**
+   * Login or Register via Facebook
+   * Unifies user identity if email matches an existing account
+   */
+  async loginWithFacebook(
+    accessToken: string,
+    { ipAddress, deviceInfo, userAgent }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
+  ): Promise<LoginResponseDto> {
+    this.loggerService.log('Đăng nhập Facebook', 'AuthService', {
+      ipAddress,
+      deviceInfo,
+    });
+
+    const profile = await this.socialAuthService.verifyFacebookToken(accessToken);
+    const user = await this.usersService.findOrCreateSocialUser(profile);
+
+    if (!user.isActive) {
+      this.loggerService.logAuthError('User không hoạt động', 'loginWithFacebook', {
+        userId: user.id,
+        email: user.email,
+      });
+      throw new ForbiddenException(Error.FORBIDDEN);
+    }
+
+    return this.issueUserSession(user, ipAddress, userAgent);
+  }
+
+  /**
+   * Link an additional provider to current logged-in user
+   */
+  async linkProvider(
+    userId: string,
+    provider: AuthProvider,
+    token: string,
+  ): Promise<{ message: string }> {
+    let profile: SocialProfile;
+
+    if (provider === AuthProvider.GOOGLE) {
+      profile = await this.socialAuthService.verifyGoogleToken(token);
+    } else if (provider === AuthProvider.FACEBOOK) {
+      profile = await this.socialAuthService.verifyFacebookToken(token);
+    } else {
+      throw new BadRequestException('Phương thức liên kết không được hỗ trợ');
+    }
+
+    await this.usersService.linkSocialProvider(userId, profile);
+    this.loggerService.log(`Liên kết tài khoản ${provider} thành công`, 'AuthService', { userId });
+    return { message: `Liên kết tài khoản ${provider} thành công` };
+  }
+
+  /**
+   * Unlink a provider from current logged-in user
+   */
+  async unlinkProvider(
+    userId: string,
+    provider: AuthProvider,
+  ): Promise<{ message: string }> {
+    await this.usersService.unlinkSocialProvider(userId, provider);
+    this.loggerService.log(`Hủy liên kết tài khoản ${provider} thành công`, 'AuthService', { userId });
+    return { message: `Hủy liên kết tài khoản ${provider} thành công` };
+  }
+
+  /**
+   * Get all linked login providers for current user
+   */
+  async getLinkedProviders(userId: string): Promise<string[]> {
+    return this.usersService.getUserProviders(userId);
+  }
+
+  /**
+   * Set password for a user who signed up via social login
+   */
+  async setPassword(userId: string, password: string): Promise<{ message: string }> {
+    await this.usersService.setPasswordForSocialUser(userId, password);
+    return { message: 'Thiết lập mật khẩu thành công' };
+  }
+
+  /**
+   * Reusable helper to generate tokens, store session in Redis, and build response
+   */
+  private async issueUserSession(
+    user: User,
+    ipAddress?: string,
+    userAgent?: string,
+  ): Promise<LoginResponseDto> {
+    const sessionID = this.generateSessionID();
+    const [token, refreshToken] = await Promise.all([
+      this.handleGenerateToken(user, sessionID),
+      this.handleGenerateRefreshToken(user, sessionID),
+    ]);
+
+    const cacheTTL = 7 * 24 * 60 * 60;
+    await Promise.all([
+      this.redisService.set(`user_session:${user.id}`, sessionID, cacheTTL),
+      this.redisService.set(`user_active:${user.id}`, user.isActive.toString()),
+      this.redisService.set(`refresh_token:${user.id}`, refreshToken.refresh_token, cacheTTL),
+      this.redisService.del(`failed_login_attempts:${user.email}`),
+    ]);
+
+    if (ipAddress) {
+      this.loggerService.logUserLogin(user.id, user.email, ipAddress, userAgent ?? '');
+    }
+
+    return this.buildLoginResponse(user, token, refreshToken);
   }
 
   private generateSessionID(): string {
@@ -155,13 +304,13 @@ export class AuthService {
         fullName: user.fullName,
         department: user.department
           ? {
-              departmentCode: user.department.departmentCode,
-            }
+            departmentCode: user.department.departmentCode,
+          }
           : null,
         position: user.position
           ? {
-              positionCode: user.position.positionCode,
-            }
+            positionCode: user.position.positionCode,
+          }
           : null,
         level: user.position?.level,
       },

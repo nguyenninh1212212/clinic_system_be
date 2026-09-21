@@ -6,6 +6,10 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { DATABASE_ENTITIES } from './config/database-entities';
 import { DataSource } from 'typeorm';
 
+import { RedisModule } from './core/cache/redis-cache.module';
+import { AuthModule } from './modules/auth/auth.module';
+import { UsersModule } from './modules/users/users.module';
+
 const logger = new Logger('Database');
 
 @Module({
@@ -13,6 +17,9 @@ const logger = new Logger('Database');
     ConfigModule.forRoot({
       isGlobal: true,
     }),
+    RedisModule,
+    UsersModule,
+    AuthModule,
 
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],

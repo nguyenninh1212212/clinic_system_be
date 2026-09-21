@@ -4,6 +4,7 @@ import { AuthController } from './auth.controller';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { UsersModule } from '../users/users.module';
 import { LoggerModule } from 'src/core/logger/logger.module';
+import { SocialAuthService } from './social-auth.service';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { LoggerModule } from 'src/core/logger/logger.module';
     LoggerModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtService],
+  providers: [AuthService, JwtService, SocialAuthService],
+  exports: [AuthService],
 })
 export class AuthModule {}

@@ -6,6 +6,12 @@ export enum UserRole {
   STAFF = 'STAFF',
   GUEST = 'GUEST',
 }
+
+export enum AuthProvider {
+  LOCAL = 'LOCAL',
+  GOOGLE = 'GOOGLE',
+  FACEBOOK = 'FACEBOOK',
+}
 export enum DepartmentCode {
   CEO = 'CEO',
   HR = 'HR',

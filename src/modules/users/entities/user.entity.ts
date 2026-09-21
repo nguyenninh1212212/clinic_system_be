@@ -18,6 +18,8 @@ import { Position } from '../../positions/entities/position.entity';
 import { UserRole } from './../../../core/enums/commom.enum';
 
 
+import { UserProvider } from './user-provider.entity';
+
 @Entity('users')
 export class User extends BaseEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -26,8 +28,8 @@ export class User extends BaseEntity {
   @Column({ unique: true })
   email: string;
 
-  @Column()
-  password: string;
+  @Column({ nullable: true })
+  password?: string;
 
   @Column({ name: 'avatar', nullable: true })
   avatar: string;
@@ -67,5 +69,8 @@ export class User extends BaseEntity {
   })
   notifications: Notification[];
 
-
+  @OneToMany(() => UserProvider, (provider) => provider.user, {
+    cascade: true,
+  })
+  providers: UserProvider[];
 }

@@ -1,19 +1,25 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { RedisService } from 'src/core/cache/redis-cache.service';
+import { AuthProvider, UserRole } from 'src/core/enums/commom.enum';
 import { FindOptionsWhere, In, Repository } from 'typeorm';
 import { Permission } from '../permissions/entities/permission.entity';
 // import { StorageService } from '../storage/storage.service';
-import { CreateUserDto, UpdateUserDto, UpdateUserPermissionDto } from './dto/user.dto';
+import { ChangePasswordByUserDto, CreateUserDto, UpdateUserDto, UpdateUserPermissionDto } from './dto/user.dto';
+import { UserProvider } from './entities/user-provider.entity';
 import { User } from './entities/user.entity';
 import { IUser, IUserPaginationFilter, IUserPaginationResult } from './interfaces/user.interface';
+import { RegisterDto } from '../auth/dto/social-login.dto';
+import { SocialProfile } from '../auth/social-auth.service';
 
 @Injectable()
 export class UsersService {
   constructor(
     @InjectRepository(User)
     private readonly usersRepository: Repository<User>,
+    @InjectRepository(UserProvider)
+    private readonly userProviderRepository: Repository<UserProvider>,
     @InjectRepository(Permission)
     private readonly permissionRepository: Repository<Permission>,
     private readonly redisService: RedisService,
@@ -40,6 +46,17 @@ export class UsersService {
       positionId: user.positionId,
     });
     const savedUser = await this.usersRepository.save(newUser);
+
+    // Record local provider
+    await this.userProviderRepository.save(
+      this.userProviderRepository.create({
+        userId: savedUser.id,
+        provider: AuthProvider.LOCAL,
+        providerId: savedUser.id,
+        providerEmail: savedUser.email,
+      }),
+    );
+
     const userData = await this.findById(savedUser.id);
     if (!userData) {
       throw new BadRequestException('Không tìm thấy người dùng');
@@ -185,14 +202,14 @@ export class UsersService {
     await this.usersRepository.update(id, { password: hashedPassword });
     return true;
   }
-  async changePasswordByUser(id: string, changePasswordDto) {
+  async changePasswordByUser(id: string, changePasswordDto: ChangePasswordByUserDto) {
     const user = await this.usersRepository.findOne({
       where: { id },
     });
     if (!user) {
       throw new BadRequestException('User not found');
     }
-    const isPasswordValid = await bcrypt.compare(changePasswordDto.oldPassword, user.password);
+    const isPasswordValid = await bcrypt.compare(changePasswordDto.oldPassword, user.password!);
     if (!isPasswordValid) {
       throw new BadRequestException('Old password is incorrect');
     }
@@ -211,4 +228,254 @@ export class UsersService {
     const salt = await bcrypt.genSalt();
     return bcrypt.hash(password, salt);
   }
+
+  /**
+   * Register a new user with standard email/password, or set password if created via social provider
+   */
+  async register(registerDto: RegisterDto): Promise<User> {
+    const email = registerDto.email.toLowerCase();
+    const existingUser = await this.findByEmail(email);
+
+    if (existingUser) {
+      if (existingUser.password) {
+        throw new BadRequestException('Email đã tồn tại. Vui lòng đăng nhập bằng mật khẩu.');
+      }
+      // User was registered via Google / Facebook earlier and didn't have password yet:
+      const hashedPassword = await this.hashPassword(registerDto.password);
+      existingUser.password = hashedPassword;
+      if (!existingUser.fullName && registerDto.fullName) {
+        existingUser.fullName = registerDto.fullName;
+      }
+      await this.usersRepository.save(existingUser);
+
+      // Add LOCAL provider if not exists
+      const hasLocal = await this.userProviderRepository.findOne({
+        where: { userId: existingUser.id, provider: AuthProvider.LOCAL },
+      });
+      if (!hasLocal) {
+        await this.userProviderRepository.save(
+          this.userProviderRepository.create({
+            userId: existingUser.id,
+            provider: AuthProvider.LOCAL,
+            providerId: existingUser.id,
+            providerEmail: existingUser.email,
+          }),
+        );
+      }
+      return existingUser;
+    }
+
+    // Brand new user
+    const hashedPassword = await this.hashPassword(registerDto.password);
+    const newUser = this.usersRepository.create({
+      email,
+      password: hashedPassword,
+      fullName: registerDto.fullName,
+      role: UserRole.USER,
+      isActive: true,
+    });
+    const savedUser = await this.usersRepository.save(newUser);
+
+    // Save LOCAL provider link
+    await this.userProviderRepository.save(
+      this.userProviderRepository.create({
+        userId: savedUser.id,
+        provider: AuthProvider.LOCAL,
+        providerId: savedUser.id,
+        providerEmail: savedUser.email,
+      }),
+    );
+
+    return savedUser;
+  }
+
+  /**
+   * Find or create user from a 3rd-party social profile (Google, Facebook).
+   * Solves the account linking problem:
+   * 1. Check by (provider, providerId)
+   * 2. If not found, check by email -> if exists, link to the same User
+   * 3. If neither exists, create new User and link provider
+   */
+  async findOrCreateSocialUser(profile: SocialProfile): Promise<User> {
+    // 1. Check if this provider and providerId already linked
+    const existingProvider = await this.userProviderRepository.findOne({
+      where: { provider: profile.provider, providerId: profile.providerId },
+      relations: { user: { position: true } },
+    });
+
+    if (existingProvider && existingProvider.user) {
+      return existingProvider.user;
+    }
+
+    // 2. If provider link doesn't exist, we MUST have an email to resolve/link identity
+    if (!profile.email) {
+      throw new BadRequestException(
+        `Tài khoản ${profile.provider} không cung cấp địa chỉ email. Vui lòng cấp quyền email hoặc liên kết tài khoản sau khi đăng nhập.`,
+      );
+    }
+
+    const email = profile.email.toLowerCase();
+    let user = await this.findByEmail(email);
+
+    if (user) {
+      // ACCOUNT LINKING: User already exists (via Local or another 3rd-party provider).
+      // Link this provider to the SAME existing user entity!
+      const newProvider = this.userProviderRepository.create({
+        userId: user.id,
+        provider: profile.provider,
+        providerId: profile.providerId,
+        providerEmail: email,
+        metadata: profile.raw,
+      });
+      await this.userProviderRepository.save(newProvider);
+
+      // Optionally backfill missing avatar or fullName
+      let shouldUpdate = false;
+      if (!user.avatar && profile.avatar) {
+        user.avatar = profile.avatar;
+        shouldUpdate = true;
+      }
+      if (!user.fullName && profile.fullName) {
+        user.fullName = profile.fullName;
+        shouldUpdate = true;
+      }
+      if (shouldUpdate) {
+        await this.usersRepository.save(user);
+      }
+
+      return user;
+    }
+
+    // 3. User does not exist at all -> Register new user with this 3rd-party provider
+    const newUser = this.usersRepository.create({
+      email,
+      fullName: profile.fullName || email,
+      avatar: profile.avatar,
+      role: UserRole.USER,
+      isActive: true,
+    });
+    const savedUser = await this.usersRepository.save(newUser);
+
+    const newProvider = this.userProviderRepository.create({
+      userId: savedUser.id,
+      provider: profile.provider,
+      providerId: profile.providerId,
+      providerEmail: email,
+      metadata: profile.raw,
+    });
+    await this.userProviderRepository.save(newProvider);
+
+    return savedUser;
+  }
+
+  /**
+   * Link an additional social provider to an authenticated user
+   */
+  async linkSocialProvider(userId: string, profile: SocialProfile): Promise<UserProvider> {
+    const existingLink = await this.userProviderRepository.findOne({
+      where: { provider: profile.provider, providerId: profile.providerId },
+    });
+
+    if (existingLink) {
+      if (existingLink.userId === userId) {
+        throw new BadRequestException(`Tài khoản ${profile.provider} này đã được liên kết với bạn.`);
+      }
+      throw new BadRequestException(`Tài khoản ${profile.provider} này đã được liên kết với một người dùng khác.`);
+    }
+
+    const user = await this.usersRepository.findOne({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundException('Không tìm thấy người dùng');
+    }
+
+    const newProvider = this.userProviderRepository.create({
+      userId,
+      provider: profile.provider,
+      providerId: profile.providerId,
+      providerEmail: profile.email || user.email,
+      metadata: profile.raw,
+    });
+    return this.userProviderRepository.save(newProvider);
+  }
+
+  /**
+   * Unlink a social provider from an authenticated user
+   */
+  async unlinkSocialProvider(userId: string, provider: AuthProvider): Promise<boolean> {
+    const user = await this.usersRepository.findOne({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundException('Không tìm thấy người dùng');
+    }
+
+    const linkedProviders = await this.userProviderRepository.find({
+      where: { userId },
+    });
+
+    const targetProvider = linkedProviders.find((p) => p.provider === provider);
+    if (!targetProvider) {
+      throw new BadRequestException(`Tài khoản chưa được liên kết với ${provider}`);
+    }
+
+    // Guard: User must have at least one valid authentication method left
+    const hasPassword = Boolean(user.password);
+    const otherProviders = linkedProviders.filter((p) => p.provider !== provider);
+
+    if (!hasPassword && otherProviders.length === 0) {
+      throw new BadRequestException(
+        'Không thể hủy liên kết phương thức đăng nhập duy nhất. Vui lòng thiết lập mật khẩu hoặc liên kết phương thức khác trước.',
+      );
+    }
+
+    await this.userProviderRepository.remove(targetProvider);
+    return true;
+  }
+
+  /**
+   * Get all linked auth providers for a user
+   */
+  async getUserProviders(userId: string): Promise<string[]> {
+    const user = await this.usersRepository.findOne({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundException('Không tìm thấy người dùng');
+    }
+
+    const providers = await this.userProviderRepository.find({
+      where: { userId },
+    });
+
+    const providerList = providers.map((p) => p.provider as string);
+    if (user.password && !providerList.includes(AuthProvider.LOCAL)) {
+      providerList.push(AuthProvider.LOCAL);
+    }
+
+    return providerList;
+  }
+
+  /**
+   * Set password for user who doesn't have a password yet (e.g. social signup)
+   */
+  async setPasswordForSocialUser(userId: string, newPassword: string): Promise<boolean> {
+    const user = await this.usersRepository.findOne({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundException('Không tìm thấy người dùng');
+    }
+    const hashedPassword = await this.hashPassword(newPassword);
+    await this.usersRepository.update(userId, { password: hashedPassword });
+
+    const hasLocal = await this.userProviderRepository.findOne({
+      where: { userId, provider: AuthProvider.LOCAL },
+    });
+    if (!hasLocal) {
+      await this.userProviderRepository.save(
+        this.userProviderRepository.create({
+          userId,
+          provider: AuthProvider.LOCAL,
+          providerId: userId,
+          providerEmail: user.email,
+        }),
+      );
+    }
+    return true;
+  }
 }
+
