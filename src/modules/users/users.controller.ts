@@ -29,7 +29,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 @ApiTags('Users')
 @Controller('users')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(private readonly usersService: UsersService) { }
 
   @Get('me')
   @UseGuards(JwtGuard)
@@ -92,10 +92,10 @@ export class UsersController {
   async changePasswordByUser(@Body() changePasswordDto: ChangePasswordByUserDto, @Req() req) {
     return this.usersService.changePasswordByUser(req.user.id, changePasswordDto);
   }
-  @Post('upload-avatar')
-  @UseGuards(JwtGuard)
-  @UseInterceptors(FileInterceptor('file'))
-  async uploadAvatar(@UploadedFile() file: Express.Multer.File, @Req() req) {
-    return await this.usersService.uploadAvatar(file, req.user.id);
-  }
+  // @Post('upload-avatar')
+  // @UseGuards(JwtGuard)
+  // @UseInterceptors(FileInterceptor('file'))
+  // async uploadAvatar(@UploadedFile() file: Express.Multer.File, @Req() req) {
+  //   return await this.usersService.uploadAvatar(file, req.user.id);
+  // }
 }

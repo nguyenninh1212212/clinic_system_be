@@ -2,12 +2,9 @@ import {
   Entity,
   Column,
   PrimaryGeneratedColumn,
-  ManyToOne,
   OneToMany,
-  JoinColumn,
 } from 'typeorm';
 import { BaseEntity } from '../../base/base.entity';
-import { Department } from '../../departments/entities/department.entity';
 import { User } from '../../users/entities/user.entity';
 
 export enum PositionLevel {
@@ -34,12 +31,8 @@ export class Position extends BaseEntity {
   @Column({ nullable: true })
   description: string;
 
-  @Column({ name: 'department_id' })
+  @Column({ name: 'department_id', nullable: true })
   departmentId: number;
-
-  @ManyToOne(() => Department, { nullable: false })
-  @JoinColumn({ name: 'department_id' })
-  department: Department;
 
   @Column({ type: 'enum', enum: PositionLevel, default: PositionLevel.STAFF })
   level: PositionLevel;

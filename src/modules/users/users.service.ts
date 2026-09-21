@@ -2,9 +2,9 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { RedisService } from 'src/core/cache/redis-cache.service';
-import { FindOptionsWhere, Repository } from 'typeorm';
+import { FindOptionsWhere, In, Repository } from 'typeorm';
 import { Permission } from '../permissions/entities/permission.entity';
-import { StorageService } from '../storage/storage.service';
+// import { StorageService } from '../storage/storage.service';
 import { CreateUserDto, UpdateUserDto, UpdateUserPermissionDto } from './dto/user.dto';
 import { User } from './entities/user.entity';
 import { IUser, IUserPaginationFilter, IUserPaginationResult } from './interfaces/user.interface';
@@ -17,12 +17,14 @@ export class UsersService {
     @InjectRepository(Permission)
     private readonly permissionRepository: Repository<Permission>,
     private readonly redisService: RedisService,
-    private readonly storageService: StorageService,
-  ) {}
+    // private readonly storageService: StorageService,
+  ) { }
   async findByEmail(email: string) {
     return this.usersRepository.findOne({
       where: { email },
-      relations: ['department', 'position'],
+      relations: {
+        position: true,
+      },
     });
   }
   async create(user: CreateUserDto): Promise<IUser> {
@@ -72,7 +74,9 @@ export class UsersService {
     if (!existingUser) {
       throw new BadRequestException('Không tìm thấy người dùng');
     }
-    const permissionEntities = await this.permissionRepository.findByIds(permission.permissions);
+    const permissionEntities = await this.permissionRepository.findBy({
+      id: In(permission.permissions),
+    });
     existingUser.permissions = permissionEntities;
     await this.usersRepository.save(existingUser);
     const userData = await this.getUserWithPermissions(id);
@@ -87,7 +91,10 @@ export class UsersService {
   async findById(id: string): Promise<IUser | null> {
     const user = await this.usersRepository.findOne({
       where: { id },
-      relations: ['department', 'position', 'permissions'],
+      relations: {
+        position: true,
+        permissions: true,
+      },
     });
     if (!user) {
       return null;
@@ -98,22 +105,16 @@ export class UsersService {
       email: user.email,
       role: user.role,
       avatar: user.avatar,
-      departmentId: user.departmentId,
-      department: user.department
-        ? {
-            departmentCode: user.department.departmentCode,
-            departmentName: user.department.departmentName,
-            description: user.department.description,
-          }
-        : undefined,
+
+
       positionId: user.positionId,
       position: user.position
         ? {
-            positionCode: user.position.positionCode,
-            positionTitle: user.position.positionTitle,
-            description: user.position.description,
-            level: user.position.level,
-          }
+          positionCode: user.position.positionCode,
+          positionTitle: user.position.positionTitle,
+          description: user.position.description,
+          level: user.position.level,
+        }
         : undefined,
       isActive: user.isActive,
       createdAt: user.createdAt,
@@ -122,14 +123,22 @@ export class UsersService {
   async getUserWithPermissions(userId: string) {
     return this.usersRepository.findOne({
       where: { id: userId, isActive: true },
-      relations: ['permissions'],
-      select: ['id', 'role', 'permissions'],
+      relations: {
+        permissions: true,
+      },
+      select: {
+        id: true,
+        role: true,
+        permissions: true,
+      },
     });
   }
   async find(query: FindOptionsWhere<User>): Promise<User[]> {
     return this.usersRepository.find({
       where: query,
-      relations: ['department', 'position'],
+      relations: {
+        position: true,
+      },
     });
   }
 
@@ -138,7 +147,6 @@ export class UsersService {
     const offset = (Number(page) - 1) * Number(limit);
     const queryBuilder = this.usersRepository
       .createQueryBuilder('user')
-      .leftJoinAndSelect('user.department', 'department')
       .leftJoinAndSelect('user.position', 'position');
     const total = await queryBuilder.getCount();
     const users = await queryBuilder.orderBy('user.createdAt', 'DESC').skip(offset).take(limit).getMany();
@@ -150,21 +158,15 @@ export class UsersService {
       departmentId: user.departmentId,
       isActive: user.isActive,
       createdAt: user.createdAt,
-      department: user.department
-        ? {
-            departmentCode: user.department.departmentCode,
-            departmentName: user.department.departmentName,
-            description: user.department.description,
-          }
-        : undefined,
+
       positionId: user.positionId,
       position: user.position
         ? {
-            positionCode: user.position.positionCode,
-            positionTitle: user.position.positionTitle,
-            description: user.position.description,
-            level: user.position.level,
-          }
+          positionCode: user.position.positionCode,
+          positionTitle: user.position.positionTitle,
+          description: user.position.description,
+          level: user.position.level,
+        }
         : undefined,
     }));
 
@@ -198,13 +200,13 @@ export class UsersService {
     await this.usersRepository.update(id, { password: hashedPassword });
     return true;
   }
-  async uploadAvatar(avatar: Express.Multer.File, userId: string) {
-    const uploadedAvatar = await this.storageService.uploadFile(avatar, 'users', true, true);
-    await this.usersRepository.update(userId, {
-      avatar: uploadedAvatar.url,
-    });
-    return uploadedAvatar.url;
-  }
+  // async uploadAvatar(avatar: Express.Multer.File, userId: string) {
+  //   // const uploadedAvatar = await this.storageService.uploadFile(avatar, 'users', true, true);
+  //   await this.usersRepository.update(userId, {
+  //     avatar: uploadedAvatar.url,
+  //   });
+  //   return uploadedAvatar.url;
+  // }
   private async hashPassword(password: string): Promise<string> {
     const salt = await bcrypt.genSalt();
     return bcrypt.hash(password, salt);

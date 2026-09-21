@@ -139,7 +139,7 @@ export class AuthService {
         email: user.email,
         role: user.role,
         fullName: user.fullName,
-        department: user.department ? { departmentCode: user.department.departmentCode } : null,
+        department: (user as any).department ? { departmentCode: (user as any).department.departmentCode } : null,
         position: user.position ? { positionCode: user.position.positionCode } : null,
       },
     };

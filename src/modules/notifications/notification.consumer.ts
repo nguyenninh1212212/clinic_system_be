@@ -14,64 +14,59 @@ export class NotificationListenerController {
     private readonly notificationsService: NotificationsService,
     private readonly notificationGatewayService: NotificationGatewayService,
     private readonly usersService: UsersService,
-  ) {}
+  ) { }
 
-  @EventPattern(RABBITMQ_PATTERNS.NOTIFICATION.SEND)
-  async handleNotification(@Payload() payload: notificationProducer.NotificationPayload, @Ctx() context: RmqContext) {
-    const channel = context.getChannelRef();
-    const message = context.getMessage();
-    try {
-      this.logger.log(`Đã nhận thông báo: ${payload.title}`);
-      this.logger.log(`Xử lý thông báo cho phòng ban: ${payload.departmentCode}`);
+  // @EventPattern(RABBITMQ_PATTERNS.NOTIFICATION.SEND)
+  // async handleNotification(@Payload() payload: notificationProducer.NotificationPayload, @Ctx() context: RmqContext) {
+  //   const channel = context.getChannelRef();
+  //   const message = context.getMessage();
+  //   try {
+  //     this.logger.log(`Đã nhận thông báo: ${payload.title}`);
+  //     this.logger.log(`Xử lý thông báo cho phòng ban: ${payload.departmentCode}`);
 
-      const users = await this.usersService.find({
-        department: {
-          departmentCode: payload.departmentCode,
-        },
-      });
 
-      if (users.length === 0) {
-        this.logger.warn(`Không tìm thấy người dùng nào cho phòng ban: ${payload.departmentCode}`);
-        return {
-          success: true,
-          processedUsers: 0,
-          createdNotifications: 0,
-        };
-      }
+  //     if (users.length === 0) {
+  //       this.logger.warn(`Không tìm thấy người dùng nào cho phòng ban: ${payload.departmentCode}`);
+  //       return {
+  //         success: true,
+  //         processedUsers: 0,
+  //         createdNotifications: 0,
+  //       };
+  //     }
 
-      const notificationPromises = users.map((user) =>
-        this.notificationsService.createNotification({
-          title: payload.title,
-          message: payload.message,
-          type: payload.type,
-          link: payload.link,
-          userId: user.id,
-        }),
-      );
+  //     const notificationPromises = users.map((user) =>
+  //       this.notificationsService.createNotification({
+  //         title: payload.title,
+  //         message: payload.message,
+  //         type: payload.type,
+  //         link: payload.link,
+  //         userId: user.id,
+  //       }),
+  //     );
 
-      const notifications = await Promise.all(notificationPromises);
+  //     const notifications = await Promise.all(notificationPromises);
 
-      await this.notificationGatewayService.sendNotificationToDepartment(payload.departmentCode, {
-        message: payload.message,
-        type: payload.type,
-        title: payload.title,
-      });
+  //     await this.notificationGatewayService.sendNotificationToDepartment(payload.departmentCode, {
+  //       message: payload.message,
+  //       type: payload.type,
+  //       title: payload.title,
+  //     });
 
-      this.logger.log(
-        `✓ Thông báo đã được xử lý: ${notifications.length} thông báo đã được tạo cho ${users.length} người dùng`,
-      );
+  //     this.logger.log(
+  //       `✓ Thông báo đã được xử lý: ${notifications.length} thông báo đã được tạo cho ${users.length} người dùng`,
+  //     );
 
-      channel.ack(message);
-      return {
-        success: true,
-        processedUsers: users.length,
-        createdNotifications: notifications.length,
-      };
-    } catch (error) {
-      this.logger.error(`✗ Error processing notification: ${error.message}`);
-      channel.nack(message, false, true);
-    }
-  }
+  //     channel.ack(message);
+  //     return {
+  //       success: true,
+  //       processedUsers: users.length,
+  //       createdNotifications: notifications.length,
+  //     };
+  //   } catch (error) {
+  //     this.logger.error(`✗ Error processing notification: ${error.message}`);
+  //     channel.nack(message, false, true);
+  //   }
+  // }
   @EventPattern(RABBITMQ_PATTERNS.NOTIFICATION.SEND_TO_USER)
   async sendNotificationToUser(
     @Payload() payload: notificationProducer.NotificationToUserPayload,
