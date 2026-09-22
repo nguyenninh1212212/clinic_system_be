@@ -1,26 +1,51 @@
-import { Injectable } from '@nestjs/common';
-import { CreatePrescriptionItemDto } from './dto/create-prescription_item.dto';
-import { UpdatePrescriptionItemDto } from './dto/update-prescription_item.dto';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { PrescriptionItem } from './entities/prescription_item.entity';
+import { CreatePrescriptionItemDto, UpdatePrescriptionItemDto } from './dto/create-prescription_item.dto';
 
 @Injectable()
 export class PrescriptionItemsService {
-  create(createPrescriptionItemDto: CreatePrescriptionItemDto) {
-    return 'This action adds a new prescriptionItem';
+  constructor(
+    @InjectRepository(PrescriptionItem)
+    private readonly itemRepo: Repository<PrescriptionItem>,
+  ) {}
+
+  private baseQuery() {
+    return this.itemRepo
+      .createQueryBuilder('item')
+      .leftJoinAndSelect('item.medicine', 'medicine')
+      .leftJoinAndSelect('item.prescription', 'prescription');
   }
 
-  findAll() {
-    return `This action returns all prescriptionItems`;
+  async findByPrescriptionId(prescriptionId: string) {
+    return this.baseQuery()
+      .where('item.prescriptionId = :prescriptionId', { prescriptionId })
+      .orderBy('medicine.name', 'ASC')
+      .getMany();
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} prescriptionItem`;
+  async findById(id: string) {
+    const item = await this.baseQuery().where('item.id = :id', { id }).getOne();
+    if (!item) throw new NotFoundException(`Không tìm thấy mục đơn thuốc ID: ${id}`);
+    return item;
   }
 
-  update(id: number, updatePrescriptionItemDto: UpdatePrescriptionItemDto) {
-    return `This action updates a #${id} prescriptionItem`;
+  async create(dto: CreatePrescriptionItemDto) {
+    const saved = await this.itemRepo.save(this.itemRepo.create(dto));
+    return this.findById(saved.id);
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} prescriptionItem`;
+  async update(id: string, dto: UpdatePrescriptionItemDto) {
+    const existing = await this.itemRepo.findOne({ where: { id } });
+    if (!existing) throw new NotFoundException(`Không tìm thấy mục đơn thuốc ID: ${id}`);
+    await this.itemRepo.update(id, dto as any);
+    return this.findById(id);
+  }
+
+  async remove(id: string) {
+    const existing = await this.itemRepo.findOne({ where: { id } });
+    if (!existing) throw new NotFoundException(`Không tìm thấy mục đơn thuốc ID: ${id}`);
+    await this.itemRepo.delete(id);
   }
 }

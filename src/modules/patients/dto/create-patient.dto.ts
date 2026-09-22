@@ -1,1 +1,36 @@
-export class CreatePatientDto {}
+import { IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { Gender } from 'src/core/enums/commom.enum';
+import { Type } from 'class-transformer';
+
+export class CreatePatientDto {
+  @ApiProperty({ example: 'Nguyễn Văn A' })
+  @IsNotEmpty() @IsString() @MaxLength(100) fullName: string;
+
+  @ApiPropertyOptional({ example: '1990-05-20' })
+  @IsOptional() @IsString() dateOfBirth?: string;
+
+  @ApiProperty({ enum: Gender, example: Gender.MALE })
+  @IsNotEmpty() @IsEnum(Gender) gender: Gender;
+
+  @ApiPropertyOptional({ example: '0901234567' })
+  @IsOptional() @IsString() phone?: string;
+
+  @ApiPropertyOptional({ example: '123 Lê Lợi, TP.HCM' })
+  @IsOptional() @IsString() address?: string;
+
+  @ApiPropertyOptional({ example: 'Tiểu đường type 2, tăng huyết áp' })
+  @IsOptional() @IsString() medicalHistory?: string;
+
+  @ApiPropertyOptional({ example: '001099012345' })
+  @IsOptional() @IsString() identityNumber?: string;
+}
+
+export class UpdatePatientDto extends PartialType(CreatePatientDto) {}
+
+export class PatientQueryDto {
+  @ApiPropertyOptional({ default: 1 }) @Type(() => Number) page?: number = 1;
+  @ApiPropertyOptional({ default: 10 }) @Type(() => Number) limit?: number = 10;
+  @ApiPropertyOptional({ description: 'Tìm theo tên, SĐT, CCCD' }) search?: string;
+  @ApiPropertyOptional({ enum: Gender }) gender?: Gender;
+}

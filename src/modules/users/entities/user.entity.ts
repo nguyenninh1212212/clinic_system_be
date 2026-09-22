@@ -8,15 +8,12 @@ import {
   ManyToMany,
   ManyToOne,
   OneToMany,
-  OneToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { BaseEntity } from '../../base/base.entity';
-
 import { Permission } from '../../permissions/entities/permission.entity';
+import { Position } from '../../positions/entities/position.entity';
 import { UserRole } from './../../../core/enums/commom.enum';
-
-
 import { UserProvider } from './user-provider.entity';
 
 @Entity('users')
@@ -42,7 +39,18 @@ export class User extends BaseEntity {
   @Column({ name: 'department_id', nullable: true })
   departmentId: number;
 
+  /** FK tới bảng positions */
+  @Column({ name: 'position_id', nullable: true })
+  positionId: number;
 
+  /** Vị trí công việc */
+  @ManyToOne(() => Position, (position: Position) => position.users, {
+    nullable: true,
+    eager: false,
+    onDelete: 'SET NULL',
+  })
+  @JoinColumn({ name: 'position_id' })
+  position: Position;
 
   @ManyToMany(() => Permission, (permission) => permission.users, {
     eager: false,

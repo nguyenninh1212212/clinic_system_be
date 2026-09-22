@@ -1,39 +1,65 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Prescription } from './entities/prescription.entity';
-import { CreatePrescriptionDto } from './dto/create-prescription.dto';
-import { UpdatePrescriptionDto } from './dto/update-prescription.dto';
+import { CreatePrescriptionDto, UpdatePrescriptionDto } from './dto/create-prescription.dto';
 
 @Injectable()
 export class PrescriptionsService {
   constructor(
     @InjectRepository(Prescription)
-    private readonly prescriptionRepository: Repository<Prescription>,
-  ) {}
+    private readonly prescriptionRepo: Repository<Prescription>,
+  ) { }
 
-  create(createPrescriptionDto: CreatePrescriptionDto) {
-    const prescription = this.prescriptionRepository.create(createPrescriptionDto);
-    return this.prescriptionRepository.save(prescription);
+  private baseQuery() {
+    return this.prescriptionRepo
+      .createQueryBuilder('prescription')
+      .leftJoinAndSelect('prescription.examination', 'examination')
+      .leftJoinAndSelect('examination.appointment', 'appointment')
+      .leftJoinAndSelect('appointment.patient', 'patient')
+      .leftJoinAndSelect('prescription.items', 'items')
+      .leftJoinAndSelect('items.medicine', 'medicine');
   }
 
-  findAll() {
-    return this.prescriptionRepository.find();
+  async findAll(page = 1, limit = 10) {
+    const total = await this.prescriptionRepo.count();
+    const data = await this.baseQuery()
+      .orderBy('prescription.issuedAt', 'DESC')
+      .skip((+page - 1) * +limit).take(+limit).getMany();
+    return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
   }
 
-  findOne(id: string) {
-    return this.prescriptionRepository.findOne({
-      where: { id },
-      relations: { items: { medicine: true }, examination: true },
-    });
+  async findById(id: string) {
+    const prescription = await this.baseQuery().where('prescription.id = :id', { id }).getOne();
+    if (!prescription) throw new NotFoundException(`Không tìm thấy đơn thuốc ID: ${id}`);
+    return prescription;
   }
 
-  async update(id: string, updatePrescriptionDto: UpdatePrescriptionDto) {
-    await this.prescriptionRepository.update(id, updatePrescriptionDto);
-    return this.findOne(id);
+  async findByExaminationId(examinationId: string) {
+    return this.baseQuery().where('prescription.examinationId = :examinationId', { examinationId }).getOne();
   }
 
-  remove(id: string) {
-    return this.prescriptionRepository.softDelete(id);
+  async create(dto: CreatePrescriptionDto) {
+    const saved = await this.prescriptionRepo.save(
+      this.prescriptionRepo.create({
+        ...dto,
+        issuedAt: dto.issuedAt ? new Date(dto.issuedAt) : new Date(),
+        validUntil: dto.validUntil ? new Date(dto.validUntil) : undefined,
+      }),
+    );
+    return this.findById(saved.id);
+  }
+
+  async update(id: string, dto: UpdatePrescriptionDto) {
+    const existing = await this.prescriptionRepo.findOne({ where: { id } });
+    if (!existing) throw new NotFoundException(`Không tìm thấy đơn thuốc ID: ${id}`);
+    await this.prescriptionRepo.update(id, dto as any);
+    return this.findById(id);
+  }
+
+  async remove(id: string) {
+    const existing = await this.prescriptionRepo.findOne({ where: { id } });
+    if (!existing) throw new NotFoundException(`Không tìm thấy đơn thuốc ID: ${id}`);
+    await this.prescriptionRepo.delete(id);
   }
 }

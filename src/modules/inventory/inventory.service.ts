@@ -1,26 +1,78 @@
-import { Injectable } from '@nestjs/common';
-import { CreateInventoryDto } from './dto/create-inventory.dto';
-import { UpdateInventoryDto } from './dto/update-inventory.dto';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Between, LessThanOrEqual, Repository } from 'typeorm';
+import { Inventory } from './entities/inventory.entity';
+import { CreateInventoryDto, InventoryQueryDto, UpdateInventoryDto } from './dto/create-inventory.dto';
+import { StockTransactionType } from 'src/core/enums/commom.enum';
 
 @Injectable()
 export class InventoryService {
-  create(createInventoryDto: CreateInventoryDto) {
-    return 'This action adds a new inventory';
+  constructor(
+    @InjectRepository(Inventory)
+    private readonly inventoryRepo: Repository<Inventory>,
+  ) {}
+
+  private baseQuery() {
+    return this.inventoryRepo
+      .createQueryBuilder('inventory')
+      .leftJoinAndSelect('inventory.medicine', 'medicine');
   }
 
-  findAll() {
-    return `This action returns all inventory`;
+  async findAll(query: InventoryQueryDto) {
+    const { page = 1, limit = 10, medicineId, expiringSoon, lowStock } = query;
+    const qb = this.baseQuery();
+    if (medicineId) qb.andWhere('inventory.medicineId = :medicineId', { medicineId });
+    if (expiringSoon) {
+      const future = new Date();
+      future.setDate(future.getDate() + 30);
+      qb.andWhere('inventory.expiryDate BETWEEN :now AND :future', { now: new Date(), future });
+    }
+    if (lowStock) {
+      qb.andWhere('inventory.quantity <= medicine.minStockLevel');
+    }
+    const total = await qb.getCount();
+    const data = await qb.orderBy('inventory.expiryDate', 'ASC').skip((+page - 1) * +limit).take(+limit).getMany();
+    return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
   }
 
-  findOne(id: number) {
-    return `This action returns a #${id} inventory`;
+  async findById(id: string) {
+    const inventory = await this.baseQuery()
+      .leftJoinAndSelect('inventory.transactions', 'transactions')
+      .where('inventory.id = :id', { id })
+      .getOne();
+    if (!inventory) throw new NotFoundException(`Không tìm thấy lô hàng ID: ${id}`);
+    return inventory;
   }
 
-  update(id: number, updateInventoryDto: UpdateInventoryDto) {
-    return `This action updates a #${id} inventory`;
+  async create(dto: CreateInventoryDto) {
+    const saved = await this.inventoryRepo.save(
+      this.inventoryRepo.create({ ...dto, expiryDate: dto.expiryDate ? new Date(dto.expiryDate) : undefined }),
+    );
+    return this.findById(saved.id);
   }
 
-  remove(id: number) {
-    return `This action removes a #${id} inventory`;
+  async update(id: string, dto: UpdateInventoryDto) {
+    const existing = await this.inventoryRepo.findOne({ where: { id } });
+    if (!existing) throw new NotFoundException(`Không tìm thấy lô hàng ID: ${id}`);
+    await this.inventoryRepo.update(id, dto as any);
+    return this.findById(id);
+  }
+
+  async adjustStock(id: string, delta: number) {
+    const existing = await this.inventoryRepo.findOne({ where: { id } });
+    if (!existing) throw new NotFoundException(`Không tìm thấy lô hàng ID: ${id}`);
+    const newQty = existing.quantity + delta;
+    if (newQty < 0) throw new BadRequestException(`Tồn kho không đủ. Hiện có: ${existing.quantity}`);
+    await this.inventoryRepo.update(id, { quantity: newQty });
+    return this.findById(id);
+  }
+
+  async remove(id: string) {
+    const existing = await this.inventoryRepo.findOne({ where: { id }, relations: { transactions: true } });
+    if (!existing) throw new NotFoundException(`Không tìm thấy lô hàng ID: ${id}`);
+    if (existing.transactions?.length) {
+      throw new BadRequestException(`Không thể xóa lô hàng đã có ${existing.transactions.length} giao dịch`);
+    }
+    await this.inventoryRepo.delete(id);
   }
 }

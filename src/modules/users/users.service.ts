@@ -41,6 +41,7 @@ export class UsersService {
       ...user,
       password: hashedPassword,
       departmentId: user.departmentId,
+      positionId: user.positionId,
     });
     const savedUser = await this.usersRepository.save(newUser);
 
@@ -72,6 +73,7 @@ export class UsersService {
     await this.usersRepository.update(id, {
       ...user,
       departmentId: user.departmentId as number,
+      positionId: user.positionId as number,
     });
 
     const userData = await this.findById(id);
@@ -106,6 +108,7 @@ export class UsersService {
       where: { id },
       relations: {
         permissions: true,
+        position: true,
       },
     });
     if (!user) {
@@ -119,6 +122,16 @@ export class UsersService {
       avatar: user.avatar,
       isActive: user.isActive,
       createdAt: user.createdAt,
+      departmentId: user.departmentId,
+      positionId: user.positionId,
+      position: user.position
+        ? {
+            positionCode: user.position.positionCode,
+            positionTitle: user.position.positionTitle,
+            description: user.position.description,
+            level: user.position.level,
+          }
+        : undefined,
     };
   }
   async getUserWithPermissions(userId: string) {
@@ -155,9 +168,17 @@ export class UsersService {
       email: user.email,
       role: user.role,
       departmentId: user.departmentId,
+      positionId: user.positionId,
       isActive: user.isActive,
       createdAt: user.createdAt,
-
+      position: user.position
+        ? {
+            positionCode: user.position.positionCode,
+            positionTitle: user.position.positionTitle,
+            description: user.position.description,
+            level: user.position.level,
+          }
+        : undefined,
     }));
 
     return {
