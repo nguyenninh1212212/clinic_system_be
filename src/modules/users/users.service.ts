@@ -28,9 +28,7 @@ export class UsersService {
   async findByEmail(email: string) {
     return this.usersRepository.findOne({
       where: { email },
-      relations: {
-        position: true,
-      },
+
     });
   }
   async create(user: CreateUserDto): Promise<IUser> {
@@ -39,11 +37,10 @@ export class UsersService {
       throw new BadRequestException('Email đã tồn tại');
     }
     const hashedPassword = await this.hashPassword(user.password);
-    const newUser = this.usersRepository.create({
+    const newUser: User = this.usersRepository.create({
       ...user,
       password: hashedPassword,
       departmentId: user.departmentId,
-      positionId: user.positionId,
     });
     const savedUser = await this.usersRepository.save(newUser);
 
@@ -75,7 +72,6 @@ export class UsersService {
     await this.usersRepository.update(id, {
       ...user,
       departmentId: user.departmentId as number,
-      positionId: user.positionId as number,
     });
 
     const userData = await this.findById(id);
@@ -109,7 +105,6 @@ export class UsersService {
     const user = await this.usersRepository.findOne({
       where: { id },
       relations: {
-        position: true,
         permissions: true,
       },
     });
@@ -122,17 +117,6 @@ export class UsersService {
       email: user.email,
       role: user.role,
       avatar: user.avatar,
-
-
-      positionId: user.positionId,
-      position: user.position
-        ? {
-          positionCode: user.position.positionCode,
-          positionTitle: user.position.positionTitle,
-          description: user.position.description,
-          level: user.position.level,
-        }
-        : undefined,
       isActive: user.isActive,
       createdAt: user.createdAt,
     };
@@ -153,9 +137,7 @@ export class UsersService {
   async find(query: FindOptionsWhere<User>): Promise<User[]> {
     return this.usersRepository.find({
       where: query,
-      relations: {
-        position: true,
-      },
+
     });
   }
 
@@ -176,15 +158,6 @@ export class UsersService {
       isActive: user.isActive,
       createdAt: user.createdAt,
 
-      positionId: user.positionId,
-      position: user.position
-        ? {
-          positionCode: user.position.positionCode,
-          positionTitle: user.position.positionTitle,
-          description: user.position.description,
-          level: user.position.level,
-        }
-        : undefined,
     }));
 
     return {
@@ -300,7 +273,6 @@ export class UsersService {
     // 1. Check if this provider and providerId already linked
     const existingProvider = await this.userProviderRepository.findOne({
       where: { provider: profile.provider, providerId: profile.providerId },
-      relations: { user: { position: true } },
     });
 
     if (existingProvider && existingProvider.user) {

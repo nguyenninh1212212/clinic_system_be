@@ -289,7 +289,6 @@ export class AuthService {
         role: user.role,
         fullName: user.fullName,
         department: (user as any).department ? { departmentCode: (user as any).department.departmentCode } : null,
-        position: user.position ? { positionCode: user.position.positionCode } : null,
       },
     };
   }
@@ -307,12 +306,7 @@ export class AuthService {
             departmentCode: user.department.departmentCode,
           }
           : null,
-        position: user.position
-          ? {
-            positionCode: user.position.positionCode,
-          }
-          : null,
-        level: user.position?.level,
+
       },
       { secret: process.env.JWT_SECRET, expiresIn: '30m' },
     );

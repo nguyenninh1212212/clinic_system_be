@@ -89,9 +89,7 @@ export class SocialAuthService {
     }
   }
 
-  /**
-   * Verify Facebook Access Token via Facebook Graph API
-   */
+
   async verifyFacebookToken(accessToken: string): Promise<SocialProfile> {
     try {
       const response = await fetch(

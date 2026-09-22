@@ -14,7 +14,6 @@ import {
 import { BaseEntity } from '../../base/base.entity';
 
 import { Permission } from '../../permissions/entities/permission.entity';
-import { Position } from '../../positions/entities/position.entity';
 import { UserRole } from './../../../core/enums/commom.enum';
 
 
@@ -44,15 +43,6 @@ export class User extends BaseEntity {
   departmentId: number;
 
 
-  @Column({ name: 'position_id', nullable: true })
-  positionId: number;
-
-  @ManyToOne(() => Position, (position) => position.users, {
-    eager: false,
-    nullable: true,
-  })
-  @JoinColumn({ name: 'position_id' })
-  position: Position;
 
   @ManyToMany(() => Permission, (permission) => permission.users, {
     eager: false,

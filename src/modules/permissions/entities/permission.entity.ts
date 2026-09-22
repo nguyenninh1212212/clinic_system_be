@@ -12,8 +12,6 @@ export enum PermissionAction {
 }
 
 export enum ResourceType {
-  WAREHOUSE = 'WAREHOUSE',
-  QC = 'QC',
   TIMESHEET = 'TIMESHEET',
   PRODUCTION = 'PRODUCTION',
   DOCUMENT = 'DOCUMENT',
