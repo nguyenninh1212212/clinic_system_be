@@ -9,6 +9,7 @@ import { DataSource } from 'typeorm';
 import { RedisModule } from './core/cache/redis-cache.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
+import { PositionsModule } from './modules/positions/positions.module';
 
 // Clinic modules
 import { PatientsModule } from './modules/patients/patients.module';
@@ -36,6 +37,7 @@ const logger = new Logger('Database');
     // Auth & Core
     UsersModule,
     AuthModule,
+    PositionsModule,
 
     // Clinic
     PatientsModule,
