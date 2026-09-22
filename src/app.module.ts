@@ -10,6 +10,20 @@ import { RedisModule } from './core/cache/redis-cache.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 
+// Clinic modules
+import { PatientsModule } from './modules/patients/patients.module';
+import { SpecialtiesModule } from './modules/specialties/specialties.module';
+import { DoctorsModule } from './modules/doctors/doctors.module';
+import { AppointmentsModule } from './modules/appointments/appointments.module';
+import { TriageResultsModule } from './modules/triage_results/triage_results.module';
+import { ExaminationsModule } from './modules/examinations/examinations.module';
+import { PrescriptionsModule } from './modules/prescriptions/prescriptions.module';
+import { PrescriptionItemsModule } from './modules/prescription_items/prescription_items.module';
+import { MedicinesModule } from './modules/medicines/medicines.module';
+import { InventoryModule } from './modules/inventory/inventory.module';
+import { StockTransactionsModule } from './modules/stock_transactions/stock_transactions.module';
+import { AuditLogsModule } from './modules/audit_logs/audit_logs.module';
+
 const logger = new Logger('Database');
 
 @Module({
@@ -18,8 +32,24 @@ const logger = new Logger('Database');
       isGlobal: true,
     }),
     RedisModule,
+
+    // Auth & Core
     UsersModule,
     AuthModule,
+
+    // Clinic
+    PatientsModule,
+    SpecialtiesModule,
+    DoctorsModule,
+    AppointmentsModule,
+    TriageResultsModule,
+    ExaminationsModule,
+    PrescriptionsModule,
+    PrescriptionItemsModule,
+    MedicinesModule,
+    InventoryModule,
+    StockTransactionsModule,
+    AuditLogsModule,
 
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],
