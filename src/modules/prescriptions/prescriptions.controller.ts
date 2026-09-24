@@ -27,7 +27,12 @@ export class PrescriptionsController {
 
   @Get(':id')
   findOne(@Param('id') id: string) {
-    return this.prescriptionsService.findOne(id);
+    return this.prescriptionsService.findById(id);
+  }
+
+  @Get(':id/items')
+  findPrescription(@Param('id') id: string) {
+    return this.prescriptionsService.findItem(id);
   }
 
   @Patch(':id')

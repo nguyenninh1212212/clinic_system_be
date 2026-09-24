@@ -1,8 +1,23 @@
 import { NestFactory } from '@nestjs/core';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  await app.listen(process.env.PORT ?? 3000);
+
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('Clinic Management System API')
+    .setDescription('API documentation for the clinic management system')
+    .setVersion('1.0')
+    .addBearerAuth()
+    .build();
+  const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
+  SwaggerModule.setup('docs', app, swaggerDocument);
+  app.enableCors({
+    origin: 'http://localhost:3000',
+    credentials: true,  
+  });
+  await app.listen(process.env.PORT ?? 8000);
+  console.log(`API running at http://localhost:${process.env.PORT}`);
 }
 bootstrap();

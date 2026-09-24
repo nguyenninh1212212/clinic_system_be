@@ -19,7 +19,7 @@ export class TriageResultsController {
 
   @Get(':id')
   findOne(@Param('id') id: string) {
-    return this.triageResultsService.findOne(+id);
+    return this.triageResultsService.findById(+id);
   }
 
   @Patch(':id')

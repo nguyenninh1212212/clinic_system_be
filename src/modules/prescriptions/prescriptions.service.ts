@@ -3,12 +3,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Prescription } from './entities/prescription.entity';
 import { CreatePrescriptionDto, UpdatePrescriptionDto } from './dto/create-prescription.dto';
+import { PrescriptionItemsService } from '../prescription_items/prescription_items.service';
 
 @Injectable()
 export class PrescriptionsService {
   constructor(
     @InjectRepository(Prescription)
     private readonly prescriptionRepo: Repository<Prescription>,
+    private readonly prescriptionItemServ: PrescriptionItemsService,
   ) { }
 
   private baseQuery() {
@@ -27,6 +29,11 @@ export class PrescriptionsService {
       .orderBy('prescription.issuedAt', 'DESC')
       .skip((+page - 1) * +limit).take(+limit).getMany();
     return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
+  }
+
+  async findItem(id:string) {
+    const data = await this.prescriptionItemServ.findByPrescriptionId(id);
+    return data
   }
 
   async findById(id: string) {

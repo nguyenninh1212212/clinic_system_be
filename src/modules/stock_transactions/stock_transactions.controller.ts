@@ -1,6 +1,6 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
 import { StockTransactionsService } from './stock_transactions.service';
-import { CreateStockTransactionDto } from './dto/create-stock_transaction.dto';
+import { CreateStockTransactionDto, StockTransactionQueryDto } from './dto/create-stock_transaction.dto';
 import { UpdateStockTransactionDto } from './dto/update-stock_transaction.dto';
 
 @Controller('stock-transactions')
@@ -13,22 +13,17 @@ export class StockTransactionsController {
   }
 
   @Get()
-  findAll() {
-    return this.stockTransactionsService.findAll();
+  findAll(@Query() query: StockTransactionQueryDto) {
+    return this.stockTransactionsService.findAll(query);
   }
 
   @Get(':id')
   findOne(@Param('id') id: string) {
-    return this.stockTransactionsService.findOne(+id);
-  }
-
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateStockTransactionDto: UpdateStockTransactionDto) {
-    return this.stockTransactionsService.update(+id, updateStockTransactionDto);
+    return this.stockTransactionsService.findById(id);
   }
 
   @Delete(':id')
   remove(@Param('id') id: string) {
-    return this.stockTransactionsService.remove(+id);
+    return this.stockTransactionsService.remove(id);
   }
 }

@@ -19,16 +19,21 @@ export class ExaminationsController {
 
   @Get(':id')
   findOne(@Param('id') id: string) {
-    return this.examinationsService.findOne(+id);
+    return this.examinationsService.findById(id);
+  }
+
+  @Get(':id/examination')
+  findExamination(@Param('id') id: string) {
+    return this.examinationsService.findByAppointmentId(id);
   }
 
   @Patch(':id')
   update(@Param('id') id: string, @Body() updateExaminationDto: UpdateExaminationDto) {
-    return this.examinationsService.update(+id, updateExaminationDto);
+    return this.examinationsService.update(id, updateExaminationDto);
   }
 
   @Delete(':id')
   remove(@Param('id') id: string) {
-    return this.examinationsService.remove(+id);
+    return this.examinationsService.remove(id);
   }
 }

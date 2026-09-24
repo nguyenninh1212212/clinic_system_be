@@ -12,11 +12,13 @@ export class SpecialtiesService {
     private readonly specialtyRepo: Repository<Specialty>,
   ) {}
 
-  private baseQuery() {
-    return this.specialtyRepo
-      .createQueryBuilder('specialty')
-      .loadRelationCountAndMap('specialty.doctorCount', 'specialty.doctors');
-  }
+ private baseQuery() {
+  return this.specialtyRepo
+    .createQueryBuilder('specialty')
+    .leftJoin('specialty.doctors', 'doctor')
+    .addSelect('COUNT(doctor.id)', 'doctorCount')
+    .groupBy('specialty.id');
+}
 
   async findAll(query: SpecialtyQueryDto) {
     const { page = 1, limit = 10, search } = query;

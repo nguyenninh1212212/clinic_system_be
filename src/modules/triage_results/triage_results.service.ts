@@ -25,13 +25,13 @@ export class TriageResultsService {
     return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
   }
 
-  async findById(id: string) {
+  async findById(id:number) {
     const triage = await this.baseQuery().where('triage.id = :id', { id }).getOne();
     if (!triage) throw new NotFoundException(`Không tìm thấy kết quả phân loại ID: ${id}`);
     return triage;
   }
 
-  async findByAppointmentId(appointmentId: string) {
+  async findByAppointmentId(appointmentId:number) {
     return this.baseQuery().where('triage.appointmentId = :appointmentId', { appointmentId }).getOne();
   }
 
@@ -48,14 +48,14 @@ export class TriageResultsService {
     return this.findById(saved.id);
   }
 
-  async update(id: string, dto: UpdateTriageResultDto) {
+  async update(id:number, dto: UpdateTriageResultDto) {
     const existing = await this.triageRepo.findOne({ where: { id } });
     if (!existing) throw new NotFoundException(`Không tìm thấy kết quả phân loại ID: ${id}`);
     await this.triageRepo.update(id, dto as any);
     return this.findById(id);
   }
 
-  async remove(id: string) {
+  async remove(id: number) {
     const existing = await this.triageRepo.findOne({ where: { id } });
     if (!existing) throw new NotFoundException(`Không tìm thấy kết quả phân loại ID: ${id}`);
     await this.triageRepo.delete(id);

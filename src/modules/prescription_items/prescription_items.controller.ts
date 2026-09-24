@@ -12,23 +12,20 @@ export class PrescriptionItemsController {
     return this.prescriptionItemsService.create(createPrescriptionItemDto);
   }
 
-  @Get()
-  findAll() {
-    return this.prescriptionItemsService.findAll();
-  }
+
 
   @Get(':id')
   findOne(@Param('id') id: string) {
-    return this.prescriptionItemsService.findOne(+id);
+    return this.prescriptionItemsService.findById(id);
   }
 
   @Patch(':id')
   update(@Param('id') id: string, @Body() updatePrescriptionItemDto: UpdatePrescriptionItemDto) {
-    return this.prescriptionItemsService.update(+id, updatePrescriptionItemDto);
+    return this.prescriptionItemsService.update(id, updatePrescriptionItemDto);
   }
 
   @Delete(':id')
   remove(@Param('id') id: string) {
-    return this.prescriptionItemsService.remove(+id);
+    return this.prescriptionItemsService.remove(id);
   }
 }

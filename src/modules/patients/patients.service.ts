@@ -1,42 +1,103 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { ILike, Repository } from 'typeorm';
 import { Patient } from './entities/patient.entity';
 import { CreatePatientDto, PatientQueryDto, UpdatePatientDto } from './dto/create-patient.dto';
+import { Appointment } from '../appointments/entities/appointment.entity';
 
 @Injectable()
 export class PatientsService {
   constructor(
     @InjectRepository(Patient)
     private readonly patientRepo: Repository<Patient>,
+    @InjectRepository(Appointment)
+    private readonly appointmentRepo:Repository<Appointment>
   ) {}
 
-  private baseQuery() {
-    return this.patientRepo
-      .createQueryBuilder('patient')
-      .loadRelationCountAndMap('patient.appointmentCount', 'patient.appointments');
+async findAll(query: PatientQueryDto) {
+  const {
+    page = 1,
+    limit = 10,
+    search,
+    gender,
+  } = query;
+
+  const where = search
+    ? [
+        {
+          fullName: ILike(`%${search}%`),
+          ...(gender ? { gender } : {}),
+        },
+        {
+          phone: ILike(`%${search}%`),
+          ...(gender ? { gender } : {}),
+        },
+        {
+          identityNumber: ILike(`%${search}%`),
+          ...(gender ? { gender } : {}),
+        },
+      ]
+    : gender
+      ? { gender }
+      : {};
+
+  const [patients, total] = await this.patientRepo.findAndCount({
+    where,
+    order: {
+      createdAt: 'DESC',
+    },
+    skip: (+page - 1) * +limit,
+    take: +limit,
+  });
+
+  const data = await Promise.all(
+    patients.map(async (patient) => ({
+      ...patient,
+      appointmentCount: await this.appointmentRepo.count({
+        where: {
+          patient: {
+            id: patient.id,
+          },
+        },
+      }),
+    })),
+  );
+
+  return {
+    data,
+    pagination: {
+      page: +page,
+      limit: +limit,
+      total,
+      totalPages: Math.ceil(total / +limit),
+    },
+  };
+}
+
+async findById(id: string) {
+  const patient = await this.patientRepo.findOne({
+    where: { id },
+  });
+
+  if (!patient) {
+    throw new NotFoundException(
+      `Không tìm thấy bệnh nhân ID: ${id}`,
+    );
   }
 
-  async findAll(query: PatientQueryDto) {
-    const { page = 1, limit = 10, search, gender } = query;
-    const qb = this.baseQuery();
-    if (search) {
-      qb.andWhere(
-        '(LOWER(patient.fullName) LIKE :s OR patient.phone LIKE :s OR patient.identityNumber LIKE :s)',
-        { s: `%${search.toLowerCase()}%` },
-      );
-    }
-    if (gender) qb.andWhere('patient.gender = :gender', { gender });
-    const total = await qb.getCount();
-    const data = await qb.orderBy('patient.createdAt', 'DESC').skip((+page - 1) * +limit).take(+limit).getMany();
-    return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
-  }
+  const appointmentCount = await this.appointmentRepo.count({
+    where: {
+      patient: {
+        id: patient.id,
+      },
+    },
+  });
 
-  async findById(id: string) {
-    const patient = await this.baseQuery().where('patient.id = :id', { id }).getOne();
-    if (!patient) throw new NotFoundException(`Không tìm thấy bệnh nhân ID: ${id}`);
-    return patient;
-  }
+  return {
+    ...patient,
+    appointmentCount,
+  };
+}
 
   async create(dto: CreatePatientDto) {
     if (dto.phone) {
