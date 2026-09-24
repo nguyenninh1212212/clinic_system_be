@@ -66,6 +66,25 @@ export class PatientsService {
     );
   }
 
+  /**
+   * Trả về hồ sơ bệnh nhân của user đang đăng nhập.
+   * Dùng cho bệnh nhân tự xem hồ sơ của mình (/patients/me).
+   */
+  async findMe(userId: string): Promise<Patient | null> {
+    return this.patientRepo.findOne({ where: { userId } });
+  }
+
+
+  async linkUserToPatient(userId: string, phone: string): Promise<void> {
+    const patient = await this.patientRepo.findOne({
+      where: { phone: phone },
+    });
+    if (patient && !patient.userId) {
+      await this.patientRepo.update(patient.id, { userId });
+      await this.cache.invalidateNamespace(NS);
+    }
+  }
+
   async create(dto: CreatePatientDto) {
     if (dto.phone) {
       const dup = await this.patientRepo.findOne({ where: { phone: dto.phone } });

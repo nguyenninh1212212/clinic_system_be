@@ -12,6 +12,7 @@ import { User } from './entities/user.entity';
 import { IUser, IUserPaginationFilter, IUserPaginationResult } from './interfaces/user.interface';
 import { RegisterDto } from '../auth/dto/social-login.dto';
 import { SocialProfile } from '../auth/social-auth.service';
+import { Patient } from '../patients/entities/patient.entity';
 
 @Injectable()
 export class UsersService {
@@ -22,6 +23,8 @@ export class UsersService {
     private readonly userProviderRepository: Repository<UserProvider>,
     @InjectRepository(Permission)
     private readonly permissionRepository: Repository<Permission>,
+    @InjectRepository(Patient)
+    private readonly patientRepository: Repository<Patient>,
     private readonly redisService: RedisService,
     // private readonly storageService: StorageService,
   ) {}
@@ -252,6 +255,10 @@ export class UsersService {
           }),
         );
       }
+
+      // Auto-link hồ sơ bệnh nhân nếu có
+      await this.linkPatientProfile(existingUser.id, existingUser.email);
+
       return existingUser;
     }
 
@@ -276,7 +283,23 @@ export class UsersService {
       }),
     );
 
+    // Auto-link hồ sơ bệnh nhân nếu bác sĩ đã tạo trước
+    await this.linkPatientProfile(savedUser.id, savedUser.email);
+
     return savedUser;
+  }
+
+  /**
+   * Link hồ sơ bệnh nhân vào tài khoản vừa đăng ký.
+   * Được gọi sau khi tạo User thành công.
+   */
+  private async linkPatientProfile(userId: string, email: string): Promise<void> {
+    const patient = await this.patientRepository.findOne({
+      where: { email: email.toLowerCase() },
+    });
+    if (patient && !patient.userId) {
+      await this.patientRepository.update(patient.id, { userId });
+    }
   }
 
   /**

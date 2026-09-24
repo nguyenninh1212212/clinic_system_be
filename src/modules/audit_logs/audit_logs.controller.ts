@@ -7,9 +7,14 @@ import { UpdateAuditLogDto } from './dto/update-audit_log.dto';
 export class AuditLogsController {
   constructor(private readonly auditLogsService: AuditLogsService) { }
 
+  @Post()
+  create(@Body() createAuditLogDto: CreateAuditLogDto) {
+    return this.auditLogsService.log(createAuditLogDto);
+  }
 
   @Get()
   findAll(@Query() query: AuditLogQueryDto) {
     return this.auditLogsService.findAll(query);
   }
+
 }
