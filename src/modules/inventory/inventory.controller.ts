@@ -1,10 +1,11 @@
 import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
 import { InventoryService } from './inventory.service';
-import { CreateInventoryDto, InventoryQueryDto, UpdateInventoryDto } from './dto/create-inventory.dto';
+import { CreateInventoryDto, InventoryQueryDto } from './dto/create-inventory.dto';
+import { UpdateInventoryDto } from './dto/update-inventory.dto';
 
 @Controller('inventory')
 export class InventoryController {
-  constructor(private readonly inventoryService: InventoryService) {}
+  constructor(private readonly inventoryService: InventoryService) { }
 
   @Post()
   create(@Body() createInventoryDto: CreateInventoryDto) {

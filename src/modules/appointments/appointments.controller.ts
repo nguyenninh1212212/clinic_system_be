@@ -4,7 +4,7 @@ import { AppointmentQueryDto, CreateAppointmentDto, UpdateAppointmentDto, Update
 
 @Controller('appointments')
 export class AppointmentsController {
-  constructor(private readonly appointmentsService: AppointmentsService) {}
+  constructor(private readonly appointmentsService: AppointmentsService) { }
 
   @Post()
   create(@Body() createAppointmentDto: CreateAppointmentDto) {
@@ -19,6 +19,11 @@ export class AppointmentsController {
   @Get(':id')
   findOne(@Param('id') id: string) {
     return this.appointmentsService.findById(id);
+  }
+
+  @Get(':id/examination')
+  findExaminatio(@Param('id') id: string) {
+    return this.appointmentsService.findExamination(id);
   }
 
   @Patch(':id')

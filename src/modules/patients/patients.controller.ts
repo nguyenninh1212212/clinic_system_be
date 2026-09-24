@@ -53,7 +53,7 @@ export class PatientsController {
   @Roles(UserRole.SUPER_ADMIN)
   @ApiParam({ name: 'id' })
   @ApiOperation({ summary: 'Xóa hồ sơ bệnh nhân (SUPER_ADMIN)' })
-  async remove(@Param('id', ParseUUIDPipe) id: string) {
+  async remove(@Param('id') id: string) {
     await this.patientsService.remove(id);
     return AppResponse.message('Xóa bệnh nhân thành công');
   }

@@ -4,7 +4,7 @@ import { CreatePrescriptionItemDto, UpdatePrescriptionItemDto } from './dto/crea
 
 @Controller('prescription-items')
 export class PrescriptionItemsController {
-  constructor(private readonly prescriptionItemsService: PrescriptionItemsService) {}
+  constructor(private readonly prescriptionItemsService: PrescriptionItemsService) { }
 
   @Post()
   create(@Body() createPrescriptionItemDto: CreatePrescriptionItemDto) {

@@ -10,6 +10,7 @@ import { RedisModule } from './core/cache/redis-cache.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { PositionsModule } from './modules/positions/positions.module';
+import { PermissionModule } from './modules/permissions/permissions.module';
 
 // Clinic modules
 import { PatientsModule } from './modules/patients/patients.module';
@@ -24,6 +25,7 @@ import { MedicinesModule } from './modules/medicines/medicines.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { StockTransactionsModule } from './modules/stock_transactions/stock_transactions.module';
 import { AuditLogsModule } from './modules/audit_logs/audit_logs.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 
 const logger = new Logger('Database');
 
@@ -38,7 +40,8 @@ const logger = new Logger('Database');
     UsersModule,
     AuthModule,
     PositionsModule,
-
+    PermissionModule,
+    NotificationsModule,
     // Clinic
     PatientsModule,
     SpecialtiesModule,
@@ -76,7 +79,7 @@ const logger = new Logger('Database');
             ? { rejectUnauthorized: false }
             : false,
 
-        logging: true,
+        logging: false,
 
         entities: DATABASE_ENTITIES,
 

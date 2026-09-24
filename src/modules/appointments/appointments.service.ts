@@ -4,8 +4,8 @@ import { Repository } from 'typeorm';
 import { Appointment } from './entities/appointment.entity';
 import { AppointmentQueryDto, CreateAppointmentDto, UpdateAppointmentDto, UpdateAppointmentStatusDto } from './dto/create-appointment.dto';
 import { AppointmentStatus } from 'src/core/enums/commom.enum';
+import { ExaminationsService } from '../examinations/examinations.service';
 
-/** Sơ đồ chuyển trạng thái hợp lệ */
 const VALID_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   [AppointmentStatus.PENDING]: [AppointmentStatus.CONFIRMED, AppointmentStatus.CANCELLED],
   [AppointmentStatus.CONFIRMED]: [AppointmentStatus.WAITING_TRIAGE, AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW],
@@ -22,6 +22,7 @@ export class AppointmentsService {
   constructor(
     @InjectRepository(Appointment)
     private readonly appointmentRepo: Repository<Appointment>,
+    private readonly examinationServ:ExaminationsService
   ) {}
 
   async findAll(query: AppointmentQueryDto) {
@@ -71,6 +72,10 @@ export class AppointmentsService {
     });
     if (!appointment) throw new NotFoundException(`Không tìm thấy cuộc hẹn ID: ${id}`);
     return appointment;
+  }
+
+  async findExamination(id: string) {
+    return await this.examinationServ.findByAppointmentId(id);
   }
 
   async create(dto: CreateAppointmentDto) {

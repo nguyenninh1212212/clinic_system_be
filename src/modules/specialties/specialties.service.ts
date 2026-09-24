@@ -9,7 +9,7 @@ export class SpecialtiesService {
   constructor(
     @InjectRepository(Specialty)
     private readonly specialtyRepo: Repository<Specialty>,
-  ) {}
+  ) { }
 
   async findAll(query: SpecialtyQueryDto) {
     const { page = 1, limit = 10, search } = query;

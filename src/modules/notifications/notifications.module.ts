@@ -8,9 +8,10 @@ import { Notification } from './entities/notification.entity';
 import { JwtService } from '@nestjs/jwt';
 import { NotificationGatewayModule } from 'src/gateway/notifications/notifications.module';
 import { UsersModule } from '../users/users.module';
+import { RabbitMQModule } from 'src/core/rabbitmq/rabbitmq.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Notification]), NotificationGatewayModule, UsersModule],
+  imports: [TypeOrmModule.forFeature([Notification]), NotificationGatewayModule, UsersModule,RabbitMQModule],
   controllers: [NotificationsController, NotificationListenerController],
   providers: [NotificationsService, NotificationProducerService, JwtService],
   exports: [NotificationsService, NotificationProducerService],

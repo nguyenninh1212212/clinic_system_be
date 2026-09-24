@@ -96,3 +96,18 @@ export enum TriageLevel {
   LEVEL_4 = 'LEVEL_4', // Nhẹ
   LEVEL_5 = 'LEVEL_5', // Không cấp bách
 }
+
+export enum PermissionAction {
+  CREATE = 'CREATE',
+  READ = 'READ',
+  UPDATE = 'UPDATE',
+  DELETE = 'DELETE',
+  IMPORT = 'IMPORT',
+  EXPORT = 'EXPORT',
+}
+
+export enum ResourceType {
+  TIMESHEET = 'TIMESHEET',
+  PRODUCTION = 'PRODUCTION',
+  DOCUMENT = 'DOCUMENT',
+}

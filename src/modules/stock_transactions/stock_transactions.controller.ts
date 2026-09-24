@@ -4,7 +4,7 @@ import { CreateStockTransactionDto, StockTransactionQueryDto } from './dto/creat
 
 @Controller('stock-transactions')
 export class StockTransactionsController {
-  constructor(private readonly stockTransactionsService: StockTransactionsService) {}
+  constructor(private readonly stockTransactionsService: StockTransactionsService) { }
 
   @Post()
   create(@Body() createStockTransactionDto: CreateStockTransactionDto) {
@@ -17,12 +17,12 @@ export class StockTransactionsController {
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
-    return this.stockTransactionsService.findById(+id);
+  findOne(@Param('id') id: number) {
+    return this.stockTransactionsService.findById(id);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.stockTransactionsService.remove(+id);
+  remove(@Param('id') id: number) {
+    return this.stockTransactionsService.remove(id);
   }
 }
