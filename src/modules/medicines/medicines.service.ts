@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Workbook, Row } from 'exceljs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, ILike, Repository } from 'typeorm';
 
@@ -12,6 +13,7 @@ import {
   MedicineQueryDto,
   UpdateMedicineDto,
 } from './dto/create-medicine.dto';
+import { MedicineCategory } from 'src/core/enums/commom.enum';
 
 @Injectable()
 export class MedicinesService {
@@ -130,6 +132,190 @@ export class MedicinesService {
     const saved = await this.medicineRepo.save(medicine);
 
     return this.findById(saved.id);
+  }
+
+  async importFromExcel(buffer: Buffer, fileName: string) {
+    if (!/\.xlsx$/i.test(fileName)) {
+      throw new BadRequestException('Chỉ hỗ trợ file Excel có định dạng .xlsx');
+    }
+
+    const workbook = new Workbook();
+    try {
+      await workbook.xlsx.load(buffer as any);
+    } catch {
+      throw new BadRequestException('File Excel không hợp lệ hoặc không thể đọc được');
+    }
+
+    const worksheet = workbook.worksheets[0];
+    if (!worksheet) {
+      throw new BadRequestException('File Excel không có worksheet');
+    }
+
+    const headers = this.readExcelHeaders(worksheet.getRow(1));
+    const requiredHeaders = ['name', 'genericName', 'unit', 'category', 'description', 'minStockLevel', 'manufacturer', 'registrationNumber'];
+    const missingHeaders = requiredHeaders.filter((header) => !headers.has(header));
+    if (missingHeaders.length) {
+      throw new BadRequestException(`Thiếu cột bắt buộc: ${missingHeaders.join(', ')}`);
+    }
+
+    const medicines: CreateMedicineDto[] = [];
+    const names = new Set<string>();
+    const registrationNumbers = new Set<string>();
+
+    worksheet.eachRow((row, rowNumber) => {
+      if (rowNumber === 1 || this.isEmptyExcelRow(row)) return;
+
+      const medicine = this.parseExcelMedicine(row, headers, rowNumber);
+      const normalizedName = medicine.name.toLocaleLowerCase();
+      if (names.has(normalizedName)) {
+        throw new BadRequestException(`Dòng ${rowNumber}: tên thuốc bị trùng trong file`);
+      }
+      names.add(normalizedName);
+
+      if (medicine.registrationNumber) {
+        if (registrationNumbers.has(medicine.registrationNumber)) {
+          throw new BadRequestException(`Dòng ${rowNumber}: số đăng ký bị trùng trong file`);
+        }
+        registrationNumbers.add(medicine.registrationNumber);
+      }
+      medicines.push(medicine);
+    });
+
+    if (!medicines.length) {
+      throw new BadRequestException('File Excel không có dữ liệu thuốc');
+    }
+
+    await this.medicineRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(Medicine);
+      const existingMedicines = await repo.find({
+        where: medicines.map(({ name }) => ({ name })),
+      });
+      if (existingMedicines.length) {
+        throw new BadRequestException(
+          `Các thuốc đã tồn tại: ${existingMedicines.map(({ name }) => name).join(', ')}`,
+        );
+      }
+
+      const existingRegistrations = await repo.find({
+        where: medicines
+          .filter(({ registrationNumber }) => registrationNumber)
+          .map(({ registrationNumber }) => ({ registrationNumber })),
+      });
+      if (existingRegistrations.length) {
+        throw new BadRequestException(
+          `Các số đăng ký đã tồn tại: ${existingRegistrations
+            .map(({ registrationNumber }) => registrationNumber)
+            .join(', ')}`,
+        );
+      }
+
+      await repo.save(repo.create(medicines));
+    });
+
+    return {
+      imported: medicines.length,
+      message: `Đã nhập ${medicines.length} thuốc từ file Excel`,
+    };
+  }
+
+  private readExcelHeaders(row: Row) {
+    const aliases: Record<string, string> = {
+      name: 'name',
+      tenthuoc: 'name',
+      genericname: 'genericName',
+      tendoatchat: 'genericName',
+      unit: 'unit',
+      donvi: 'unit',
+      category: 'category',
+      nhomthuoc: 'category',
+      description: 'description',
+      mota: 'description',
+      minstoclevel: 'minStockLevel',
+      muctontoithieu: 'minStockLevel',
+      manufacturer: 'manufacturer',
+      nhasanxuat: 'manufacturer',
+      registrationnumber: 'registrationNumber',
+      sodangky: 'registrationNumber',
+    };
+    const headers = new Map<string, number>();
+
+    row.eachCell((cell, columnNumber) => {
+      const key = this.normalizeExcelText(cell.value);
+      if (key && aliases[key]) headers.set(aliases[key], columnNumber);
+    });
+    return headers;
+  }
+
+  private parseExcelMedicine(row: Row, headers: Map<string, number>, rowNumber: number): CreateMedicineDto {
+    const value = (header: string) => {
+      const column = headers.get(header);
+      return column ? this.readExcelCellValue(row.getCell(column).value) : '';
+    };
+    const name = value('name');
+    const unit = value('unit');
+    const category = value('category').toUpperCase() as MedicineCategory;
+
+    if (!name || !unit || !category) {
+      throw new BadRequestException(`Dòng ${rowNumber}: name, unit và category không được để trống`);
+    }
+    if (!Object.values(MedicineCategory).includes(category)) {
+      throw new BadRequestException(`Dòng ${rowNumber}: category "${category}" không hợp lệ`);
+    }
+
+    const minStockLevelValue = value('minStockLevel');
+    const minStockLevel = minStockLevelValue ? Number(minStockLevelValue) : undefined;
+    if (
+      minStockLevelValue &&
+      (minStockLevel === undefined || !Number.isInteger(minStockLevel) || minStockLevel < 0)
+    ) {
+      throw new BadRequestException(`Dòng ${rowNumber}: minStockLevel phải là số nguyên không âm`);
+    }
+
+    return {
+      name,
+      unit,
+      category,
+      genericName: value('genericName') || undefined,
+      description: value('description') || undefined,
+      minStockLevel,
+      manufacturer: value('manufacturer') || undefined,
+      registrationNumber: value('registrationNumber') || undefined,
+    };
+  }
+
+  private normalizeExcelText(value: unknown): string {
+    if (value === null || value === undefined) return '';
+    const text = typeof value === 'object' && value !== null && 'result' in value
+      ? String(value.result)
+      : String(value);
+    return text
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .replace(/[\s_-]+/g, '')
+      .toLowerCase();
+  }
+
+  private readExcelCellValue(value: unknown): string {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'object' && value !== null && 'result' in value) {
+      return String(value.result).trim();
+    }
+    if (typeof value === 'object' && value !== null && 'richText' in value) {
+      const richText = (value as { richText: Array<{ text: string }> }).richText;
+      return richText.map(({ text }) => text).join('').trim();
+    }
+    return String(value).trim();
+  }
+
+  private isEmptyExcelRow(row: Row): boolean {
+    let hasValue = false;
+    row.eachCell((cell) => {
+      if (this.normalizeExcelText(cell.value)) hasValue = true;
+    });
+    return !hasValue;
   }
 
   async update(id: string, dto: UpdateMedicineDto) {
