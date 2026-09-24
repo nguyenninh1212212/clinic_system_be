@@ -25,6 +25,7 @@ import { MedicinesModule } from './modules/medicines/medicines.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { StockTransactionsModule } from './modules/stock_transactions/stock_transactions.module';
 import { AuditLogsModule } from './modules/audit_logs/audit_logs.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 
 const logger = new Logger('Database');
 
@@ -40,7 +41,7 @@ const logger = new Logger('Database');
     AuthModule,
     PositionsModule,
     PermissionModule,
-
+    NotificationsModule,
     // Clinic
     PatientsModule,
     SpecialtiesModule,
@@ -78,7 +79,7 @@ const logger = new Logger('Database');
             ? { rejectUnauthorized: false }
             : false,
 
-        logging: true,
+        logging: false,
 
         entities: DATABASE_ENTITIES,
 
