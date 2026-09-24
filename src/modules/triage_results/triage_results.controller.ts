@@ -5,7 +5,7 @@ import { UpdateTriageResultDto } from './dto/update-triage_result.dto';
 
 @Controller('triage-results')
 export class TriageResultsController {
-  constructor(private readonly triageResultsService: TriageResultsService) {}
+  constructor(private readonly triageResultsService: TriageResultsService) { }
 
   @Post()
   create(@Body() createTriageResultDto: CreateTriageResultDto) {
@@ -19,7 +19,7 @@ export class TriageResultsController {
 
   @Get(':id')
   findOne(@Param('id') id: string) {
-    return this.triageResultsService.findOne(+id);
+    return this.triageResultsService.findById(+id);
   }
 
   @Patch(':id')

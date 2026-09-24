@@ -24,13 +24,12 @@ export class UsersService {
     private readonly permissionRepository: Repository<Permission>,
     private readonly redisService: RedisService,
     // private readonly storageService: StorageService,
-  ) { }
-  async findByEmail(email: string) {
-    return this.usersRepository.findOne({
-      where: { email },
+  ) {}
 
-    });
+  async findByEmail(email: string) {
+    return this.usersRepository.findOne({ where: { email } });
   }
+
   async create(user: CreateUserDto): Promise<IUser> {
     const existingUser = await this.findByEmail(user.email);
     if (existingUser) {
@@ -61,6 +60,7 @@ export class UsersService {
     }
     return userData;
   }
+
   async update(id: string, user: UpdateUserDto): Promise<IUser> {
     const existingUser = await this.findById(id);
     if (!existingUser) {
@@ -82,10 +82,9 @@ export class UsersService {
     }
     return userData;
   }
+
   async updatePermission(id: string, permission: UpdateUserPermissionDto) {
-    const existingUser = await this.usersRepository.findOne({
-      where: { id },
-    });
+    const existingUser = await this.usersRepository.findOne({ where: { id } });
     if (!existingUser) {
       throw new BadRequestException('Không tìm thấy người dùng');
     }
@@ -100,16 +99,15 @@ export class UsersService {
     }
     return userData;
   }
+
   async updatePassword(userId: string, hashedPassword: string): Promise<void> {
     await this.usersRepository.update(userId, { password: hashedPassword });
   }
+
   async findById(id: string): Promise<IUser | null> {
     const user = await this.usersRepository.findOne({
       where: { id },
-      relations: {
-        permissions: true,
-        position: true,
-      },
+      relations: { permissions: true, position: true },
     });
     if (!user) {
       return null;
@@ -134,34 +132,30 @@ export class UsersService {
         : undefined,
     };
   }
+
   async getUserWithPermissions(userId: string) {
     return this.usersRepository.findOne({
       where: { id: userId, isActive: true },
-      relations: {
-        permissions: true,
-      },
-      select: {
-        id: true,
-        role: true,
-        permissions: true,
-      },
+      relations: { permissions: true },
+      select: { id: true, role: true, permissions: true },
     });
   }
-  async find(query: FindOptionsWhere<User>): Promise<User[]> {
-    return this.usersRepository.find({
-      where: query,
 
-    });
+  async find(query: FindOptionsWhere<User>): Promise<User[]> {
+    return this.usersRepository.find({ where: query });
   }
 
   async findWithPagination(filter: IUserPaginationFilter): Promise<IUserPaginationResult> {
     const { page, limit } = filter;
     const offset = (Number(page) - 1) * Number(limit);
-    const queryBuilder = this.usersRepository
-      .createQueryBuilder('user')
-      .leftJoinAndSelect('user.position', 'position');
-    const total = await queryBuilder.getCount();
-    const users = await queryBuilder.orderBy('user.createdAt', 'DESC').skip(offset).take(limit).getMany();
+
+    const [users, total] = await this.usersRepository.findAndCount({
+      relations: { position: true },
+      order: { createdAt: 'DESC' },
+      skip: offset,
+      take: limit,
+    });
+
     const data: IUser[] = users.map((user) => ({
       id: user.id,
       fullName: user.fullName,
@@ -191,15 +185,15 @@ export class UsersService {
       },
     };
   }
+
   async changePassword(id: string, password: string) {
     const hashedPassword = await bcrypt.hash(password, 10);
     await this.usersRepository.update(id, { password: hashedPassword });
     return true;
   }
+
   async changePasswordByUser(id: string, changePasswordDto: ChangePasswordByUserDto) {
-    const user = await this.usersRepository.findOne({
-      where: { id },
-    });
+    const user = await this.usersRepository.findOne({ where: { id } });
     if (!user) {
       throw new BadRequestException('User not found');
     }
@@ -211,6 +205,7 @@ export class UsersService {
     await this.usersRepository.update(id, { password: hashedPassword });
     return true;
   }
+
   // async uploadAvatar(avatar: Express.Multer.File, userId: string) {
   //   // const uploadedAvatar = await this.storageService.uploadFile(avatar, 'users', true, true);
   //   await this.usersRepository.update(userId, {
@@ -218,6 +213,7 @@ export class UsersService {
   //   });
   //   return uploadedAvatar.url;
   // }
+
   private async hashPassword(password: string): Promise<string> {
     const salt = await bcrypt.genSalt();
     return bcrypt.hash(password, salt);
@@ -400,9 +396,7 @@ export class UsersService {
       throw new NotFoundException('Không tìm thấy người dùng');
     }
 
-    const linkedProviders = await this.userProviderRepository.find({
-      where: { userId },
-    });
+    const linkedProviders = await this.userProviderRepository.find({ where: { userId } });
 
     const targetProvider = linkedProviders.find((p) => p.provider === provider);
     if (!targetProvider) {
@@ -432,9 +426,7 @@ export class UsersService {
       throw new NotFoundException('Không tìm thấy người dùng');
     }
 
-    const providers = await this.userProviderRepository.find({
-      where: { userId },
-    });
+    const providers = await this.userProviderRepository.find({ where: { userId } });
 
     const providerList = providers.map((p) => p.provider as string);
     if (user.password && !providerList.includes(AuthProvider.LOCAL)) {
@@ -471,4 +463,3 @@ export class UsersService {
     return true;
   }
 }
-

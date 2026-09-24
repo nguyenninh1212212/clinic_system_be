@@ -1,41 +1,69 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { ILike, Repository } from 'typeorm';
 import { Patient } from './entities/patient.entity';
 import { CreatePatientDto, PatientQueryDto, UpdatePatientDto } from './dto/create-patient.dto';
+import { CacheHelper } from 'src/core/cache/cache.helper';
+
+const NS = 'patients';
 
 @Injectable()
 export class PatientsService {
   constructor(
     @InjectRepository(Patient)
     private readonly patientRepo: Repository<Patient>,
-  ) {}
-
-  private baseQuery() {
-    return this.patientRepo
-      .createQueryBuilder('patient')
-      .loadRelationCountAndMap('patient.appointmentCount', 'patient.appointments');
-  }
+    private readonly cache: CacheHelper,
+  ) { }
 
   async findAll(query: PatientQueryDto) {
     const { page = 1, limit = 10, search, gender } = query;
-    const qb = this.baseQuery();
-    if (search) {
-      qb.andWhere(
-        '(LOWER(patient.fullName) LIKE :s OR patient.phone LIKE :s OR patient.identityNumber LIKE :s)',
-        { s: `%${search.toLowerCase()}%` },
-      );
-    }
-    if (gender) qb.andWhere('patient.gender = :gender', { gender });
-    const total = await qb.getCount();
-    const data = await qb.orderBy('patient.createdAt', 'DESC').skip((+page - 1) * +limit).take(+limit).getMany();
-    return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
+
+    const cacheKey = `list:${JSON.stringify({ page, limit, search, gender })}`;
+
+    return this.cache.getOrSet(
+      cacheKey,
+      async () => {
+        const where: any[] = search
+          ? [
+            { fullName: ILike(`%${search}%`), ...(gender && { gender }) },
+            { phone: ILike(`%${search}%`), ...(gender && { gender }) },
+            { identityNumber: ILike(`%${search}%`), ...(gender && { gender }) },
+          ]
+          : gender
+            ? [{ gender }]
+            : [{}];
+
+        const [data, total] = await this.patientRepo.findAndCount({
+          where,
+          order: { createdAt: 'DESC' },
+          skip: (+page - 1) * +limit,
+          take: +limit,
+        });
+
+        return {
+          data,
+          pagination: {
+            page: +page,
+            limit: +limit,
+            total,
+            totalPages: Math.ceil(total / +limit),
+          },
+        };
+      },
+      { ttl: 60, namespace: NS },
+    );
   }
 
   async findById(id: string) {
-    const patient = await this.baseQuery().where('patient.id = :id', { id }).getOne();
-    if (!patient) throw new NotFoundException(`Không tìm thấy bệnh nhân ID: ${id}`);
-    return patient;
+    return this.cache.getOrSet(
+      `detail:${id}`,
+      async () => {
+        const patient = await this.patientRepo.findOne({ where: { id } });
+        if (!patient) throw new NotFoundException(`Không tìm thấy bệnh nhân ID: ${id}`);
+        return patient;
+      },
+      { ttl: 120, namespace: NS },
+    );
   }
 
   async create(dto: CreatePatientDto) {
@@ -48,6 +76,10 @@ export class PatientsService {
       if (dup) throw new BadRequestException(`CCCD/CMND "${dto.identityNumber}" đã tồn tại`);
     }
     const saved = await this.patientRepo.save(this.patientRepo.create(dto));
+
+    // Flush toàn bộ cache của namespace 'patients' sau khi tạo mới
+    await this.cache.invalidateNamespace(NS);
+
     return this.findById(saved.id);
   }
 
@@ -59,6 +91,10 @@ export class PatientsService {
       if (dup) throw new BadRequestException(`Số điện thoại "${dto.phone}" đã được đăng ký`);
     }
     await this.patientRepo.update(id, dto as any);
+
+    // Flush cache sau khi update
+    await this.cache.invalidateNamespace(NS);
+
     return this.findById(id);
   }
 
@@ -66,5 +102,8 @@ export class PatientsService {
     const existing = await this.patientRepo.findOne({ where: { id } });
     if (!existing) throw new NotFoundException(`Không tìm thấy bệnh nhân ID: ${id}`);
     await this.patientRepo.delete(id);
+
+    // Flush cache sau khi xóa
+    await this.cache.invalidateNamespace(NS);
   }
 }

@@ -13,8 +13,8 @@ import { TriageLevel } from 'src/core/enums/commom.enum';
 
 @Entity('triage_results')
 export class TriageResult extends BaseEntity {
-  @PrimaryGeneratedColumn('uuid')
-  id: string;
+  @PrimaryGeneratedColumn('increment')
+  id: number;
 
   @Column({ name: 'appointment_id', unique: true })
   appointmentId: string;

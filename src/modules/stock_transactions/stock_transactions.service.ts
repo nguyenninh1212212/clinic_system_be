@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Between, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import { StockTransaction } from './entities/stock_transaction.entity';
 import { CreateStockTransactionDto, StockTransactionQueryDto } from './dto/create-stock_transaction.dto';
 
@@ -9,29 +9,38 @@ export class StockTransactionsService {
   constructor(
     @InjectRepository(StockTransaction)
     private readonly txRepo: Repository<StockTransaction>,
-  ) {}
-
-  private baseQuery() {
-    return this.txRepo
-      .createQueryBuilder('tx')
-      .leftJoinAndSelect('tx.inventory', 'inventory')
-      .leftJoinAndSelect('inventory.medicine', 'medicine');
-  }
+  ) { }
 
   async findAll(query: StockTransactionQueryDto) {
     const { page = 1, limit = 10, inventoryId, transactionType, dateFrom, dateTo } = query;
-    const qb = this.baseQuery();
-    if (inventoryId) qb.andWhere('tx.inventoryId = :inventoryId', { inventoryId });
-    if (transactionType) qb.andWhere('tx.transactionType = :transactionType', { transactionType });
-    if (dateFrom) qb.andWhere('tx.transactedAt >= :dateFrom', { dateFrom: new Date(dateFrom) });
-    if (dateTo) qb.andWhere('tx.transactedAt <= :dateTo', { dateTo: new Date(dateTo + 'T23:59:59Z') });
-    const total = await qb.getCount();
-    const data = await qb.orderBy('tx.transactedAt', 'DESC').skip((+page - 1) * +limit).take(+limit).getMany();
+
+    const where: Record<string, any> = {};
+    if (inventoryId) where.inventoryId = inventoryId;
+    if (transactionType) where.transactionType = transactionType;
+    if (dateFrom && dateTo) {
+      where.transactedAt = Between(new Date(dateFrom), new Date(dateTo + 'T23:59:59Z'));
+    } else if (dateFrom) {
+      where.transactedAt = MoreThanOrEqual(new Date(dateFrom));
+    } else if (dateTo) {
+      where.transactedAt = LessThanOrEqual(new Date(dateTo + 'T23:59:59Z'));
+    }
+
+    const [data, total] = await this.txRepo.findAndCount({
+      where,
+      relations: { inventory: { medicine: true } },
+      order: { transactedAt: 'DESC' },
+      skip: (+page - 1) * +limit,
+      take: +limit,
+    });
+
     return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
   }
 
-  async findById(id: string) {
-    const tx = await this.baseQuery().where('tx.id = :id', { id }).getOne();
+  async findById(id: number) {
+    const tx = await this.txRepo.findOne({
+      where: { id },
+      relations: { inventory: { medicine: true } },
+    });
     if (!tx) throw new NotFoundException(`Không tìm thấy giao dịch ID: ${id}`);
     return tx;
   }
@@ -43,7 +52,7 @@ export class StockTransactionsService {
     return this.findById(saved.id);
   }
 
-  async remove(id: string) {
+  async remove(id: number) {
     const existing = await this.txRepo.findOne({ where: { id } });
     if (!existing) throw new NotFoundException(`Không tìm thấy giao dịch ID: ${id}`);
     await this.txRepo.delete(id);

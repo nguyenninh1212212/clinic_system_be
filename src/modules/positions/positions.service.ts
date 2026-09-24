@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { ILike, Not, Repository } from 'typeorm';
 import { Position } from './entities/position.entity';
 import { CreatePositionDto, PositionQueryDto, UpdatePositionDto } from './dto/position.dto';
 import { IPosition, IPositionPaginationResult } from './interfaces/position.interface';
@@ -15,21 +15,10 @@ export class PositionsService {
   constructor(
     @InjectRepository(Position)
     private readonly positionRepository: Repository<Position>,
-  ) { }
-
-  // ──────────────────────────────────────────────
-  // Base QueryBuilder
-  // ──────────────────────────────────────────────
-
-  /** QueryBuilder cơ sở với join users để đếm */
-  private baseQuery() {
-    return this.positionRepository
-      .createQueryBuilder('position')
-      .loadRelationIdAndMap('position.userCount', 'position.users');
-  }
+  ) {}
 
   /** Map entity → IPosition response object */
-  private toResponse(position: Position & { userCount?: number }): IPosition {
+  private toResponse(position: Position): IPosition {
     return {
       id: position.id,
       positionCode: position.positionCode,
@@ -40,7 +29,7 @@ export class PositionsService {
       isActive: position.isActive,
       createdAt: position.createdAt,
       updatedAt: position.updatedAt,
-      userCount: position.userCount ?? 0,
+      userCount: position.users?.length ?? 0,
     };
   }
 
@@ -53,43 +42,29 @@ export class PositionsService {
    */
   async findAll(query: PositionQueryDto): Promise<IPositionPaginationResult> {
     const { page = 1, limit = 10, search, level, departmentId, isActive } = query;
-    const offset = (Number(page) - 1) * Number(limit);
 
-    const qb = this.baseQuery();
+    const where: Record<string, any> = {};
+    if (level !== undefined) where.level = level;
+    if (departmentId !== undefined) where.departmentId = departmentId;
+    if (isActive !== undefined) where.isActive = isActive;
 
-    // Filter: search theo positionCode hoặc positionTitle
-    if (search) {
-      qb.andWhere(
-        '(LOWER(position.positionCode) LIKE :search OR LOWER(position.positionTitle) LIKE :search)',
-        { search: `%${search.toLowerCase()}%` },
-      );
-    }
+    // Search theo positionCode hoặc positionTitle: tạo mảng OR conditions
+    const whereConditions = search
+      ? [
+          { ...where, positionCode: ILike(`%${search}%`) },
+          { ...where, positionTitle: ILike(`%${search}%`) },
+        ]
+      : [where];
 
-    // Filter: level
-    if (level) {
-      qb.andWhere('position.level = :level', { level });
-    }
-
-    // Filter: departmentId
-    if (departmentId !== undefined) {
-      qb.andWhere('position.departmentId = :departmentId', { departmentId });
-    }
-
-    // Filter: isActive
-    if (isActive !== undefined) {
-      qb.andWhere('position.isActive = :isActive', { isActive });
-    }
-
-    const total = await qb.getCount();
-    const positions = await qb
-      .orderBy('position.level', 'ASC')
-      .addOrderBy('position.positionTitle', 'ASC')
-      .skip(offset)
-      .take(Number(limit))
-      .getMany();
+    const [positions, total] = await this.positionRepository.findAndCount({
+      where: whereConditions,
+      order: { level: 'ASC', positionTitle: 'ASC' },
+      skip: (Number(page) - 1) * Number(limit),
+      take: Number(limit),
+    });
 
     return {
-      data: positions.map((p) => this.toResponse(p as any)),
+      data: positions.map((p) => this.toResponse(p)),
       pagination: {
         page: Number(page),
         limit: Number(limit),
@@ -103,13 +78,12 @@ export class PositionsService {
    * Lấy tất cả vị trí đang hoạt động (dùng cho dropdown/select).
    */
   async findAllActive(): Promise<IPosition[]> {
-    const positions = await this.baseQuery()
-      .where('position.isActive = :isActive', { isActive: true })
-      .orderBy('position.level', 'ASC')
-      .addOrderBy('position.positionTitle', 'ASC')
-      .getMany();
+    const positions = await this.positionRepository.find({
+      where: { isActive: true },
+      order: { level: 'ASC', positionTitle: 'ASC' },
+    });
 
-    return positions.map((p) => this.toResponse(p as any));
+    return positions.map((p) => this.toResponse(p));
   }
 
   /**
@@ -117,26 +91,21 @@ export class PositionsService {
    * Throws NotFoundException nếu không tìm thấy.
    */
   async findById(id: number): Promise<IPosition> {
-    const position = await this.baseQuery()
-      .where('position.id = :id', { id })
-      .getOne();
-
+    const position = await this.positionRepository.findOne({ where: { id } });
     if (!position) {
       throw new NotFoundException(`Không tìm thấy vị trí với ID: ${id}`);
     }
-
-    return this.toResponse(position as any);
+    return this.toResponse(position);
   }
 
   /**
    * Lấy chi tiết một vị trí theo positionCode.
    */
   async findByCode(positionCode: string): Promise<IPosition | null> {
-    const position = await this.baseQuery()
-      .where('LOWER(position.positionCode) = LOWER(:positionCode)', { positionCode })
-      .getOne();
-
-    return position ? this.toResponse(position as any) : null;
+    const position = await this.positionRepository.findOne({
+      where: { positionCode: ILike(positionCode) },
+    });
+    return position ? this.toResponse(position) : null;
   }
 
   // ──────────────────────────────────────────────
@@ -148,16 +117,12 @@ export class PositionsService {
    * Throws ConflictException nếu positionCode đã tồn tại.
    */
   async create(dto: CreatePositionDto): Promise<IPosition> {
-    // Check trùng positionCode (case-insensitive)
-    const existingByCode = await this.positionRepository
-      .createQueryBuilder('position')
-      .where('LOWER(position.positionCode) = LOWER(:code)', { code: dto.positionCode })
-      .getOne();
+    const existingByCode = await this.positionRepository.findOne({
+      where: { positionCode: ILike(dto.positionCode) },
+    });
 
     if (existingByCode) {
-      throw new ConflictException(
-        `Mã vị trí "${dto.positionCode}" đã tồn tại trong hệ thống`,
-      );
+      throw new ConflictException(`Mã vị trí "${dto.positionCode}" đã tồn tại trong hệ thống`);
     }
 
     const position = this.positionRepository.create({
@@ -176,23 +141,17 @@ export class PositionsService {
    */
   async update(id: number, dto: UpdatePositionDto): Promise<IPosition> {
     const existing = await this.positionRepository.findOne({ where: { id } });
-
     if (!existing) {
       throw new NotFoundException(`Không tìm thấy vị trí với ID: ${id}`);
     }
 
-    // Nếu đổi positionCode, kiểm tra trùng
+    // Nếu đổi positionCode, kiểm tra trùng (loại trừ chính nó)
     if (dto.positionCode && dto.positionCode.toUpperCase() !== existing.positionCode.toUpperCase()) {
-      const duplicateCode = await this.positionRepository
-        .createQueryBuilder('position')
-        .where('LOWER(position.positionCode) = LOWER(:code)', { code: dto.positionCode })
-        .andWhere('position.id != :id', { id })
-        .getOne();
-
+      const duplicateCode = await this.positionRepository.findOne({
+        where: { positionCode: ILike(dto.positionCode), id: Not(id) },
+      });
       if (duplicateCode) {
-        throw new ConflictException(
-          `Mã vị trí "${dto.positionCode}" đã tồn tại trong hệ thống`,
-        );
+        throw new ConflictException(`Mã vị trí "${dto.positionCode}" đã tồn tại trong hệ thống`);
       }
     }
 
@@ -253,11 +212,9 @@ export class PositionsService {
    */
   async toggleActive(id: number): Promise<IPosition> {
     const existing = await this.positionRepository.findOne({ where: { id } });
-
     if (!existing) {
       throw new NotFoundException(`Không tìm thấy vị trí với ID: ${id}`);
     }
-
     await this.positionRepository.update(id, { isActive: !existing.isActive });
     return this.findById(id);
   }

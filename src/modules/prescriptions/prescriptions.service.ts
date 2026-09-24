@@ -11,32 +11,40 @@ export class PrescriptionsService {
     private readonly prescriptionRepo: Repository<Prescription>,
   ) { }
 
-  private baseQuery() {
-    return this.prescriptionRepo
-      .createQueryBuilder('prescription')
-      .leftJoinAndSelect('prescription.examination', 'examination')
-      .leftJoinAndSelect('examination.appointment', 'appointment')
-      .leftJoinAndSelect('appointment.patient', 'patient')
-      .leftJoinAndSelect('prescription.items', 'items')
-      .leftJoinAndSelect('items.medicine', 'medicine');
-  }
-
   async findAll(page = 1, limit = 10) {
-    const total = await this.prescriptionRepo.count();
-    const data = await this.baseQuery()
-      .orderBy('prescription.issuedAt', 'DESC')
-      .skip((+page - 1) * +limit).take(+limit).getMany();
+    const [data, total] = await this.prescriptionRepo.findAndCount({
+      relations: {
+        examination: { appointment: { patient: true } },
+        items: { medicine: true },
+      },
+      order: { issuedAt: 'DESC' },
+      skip: (+page - 1) * +limit,
+      take: +limit,
+    });
+
     return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
   }
 
   async findById(id: string) {
-    const prescription = await this.baseQuery().where('prescription.id = :id', { id }).getOne();
+    const prescription = await this.prescriptionRepo.findOne({
+      where: { id },
+      relations: {
+        examination: { appointment: { patient: true } },
+        items: { medicine: true },
+      },
+    });
     if (!prescription) throw new NotFoundException(`Không tìm thấy đơn thuốc ID: ${id}`);
     return prescription;
   }
 
   async findByExaminationId(examinationId: string) {
-    return this.baseQuery().where('prescription.examinationId = :examinationId', { examinationId }).getOne();
+    return this.prescriptionRepo.findOne({
+      where: { examinationId },
+      relations: {
+        examination: { appointment: { patient: true } },
+        items: { medicine: true },
+      },
+    });
   }
 
   async create(dto: CreatePrescriptionDto) {

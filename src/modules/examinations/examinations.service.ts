@@ -11,32 +11,44 @@ export class ExaminationsService {
     private readonly examinationRepo: Repository<Examination>,
   ) {}
 
-  private baseQuery() {
-    return this.examinationRepo
-      .createQueryBuilder('examination')
-      .leftJoinAndSelect('examination.appointment', 'appointment')
-      .leftJoinAndSelect('appointment.patient', 'patient')
-      .leftJoinAndSelect('examination.doctor', 'doctor')
-      .leftJoinAndSelect('doctor.user', 'doctorUser')
-      .leftJoinAndSelect('examination.prescription', 'prescription');
-  }
-
   async findAll(page = 1, limit = 10, doctorId?: string) {
-    const qb = this.baseQuery();
-    if (doctorId) qb.andWhere('examination.doctorId = :doctorId', { doctorId });
-    const total = await qb.getCount();
-    const data = await qb.orderBy('examination.examinedAt', 'DESC').skip((+page - 1) * +limit).take(+limit).getMany();
+    const [data, total] = await this.examinationRepo.findAndCount({
+      where: doctorId ? { doctorId } : {},
+      relations: {
+        appointment: { patient: true },
+        doctor: { user: true },
+        prescription: true,
+      },
+      order: { examinedAt: 'DESC' },
+      skip: (+page - 1) * +limit,
+      take: +limit,
+    });
+
     return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
   }
 
   async findById(id: string) {
-    const exam = await this.baseQuery().where('examination.id = :id', { id }).getOne();
+    const exam = await this.examinationRepo.findOne({
+      where: { id },
+      relations: {
+        appointment: { patient: true },
+        doctor: { user: true },
+        prescription: true,
+      },
+    });
     if (!exam) throw new NotFoundException(`Không tìm thấy phiếu khám ID: ${id}`);
     return exam;
   }
 
   async findByAppointmentId(appointmentId: string) {
-    return this.baseQuery().where('examination.appointmentId = :appointmentId', { appointmentId }).getOne();
+    return this.examinationRepo.findOne({
+      where: { appointmentId },
+      relations: {
+        appointment: { patient: true },
+        doctor: { user: true },
+        prescription: true,
+      },
+    });
   }
 
   async create(dto: CreateExaminationDto) {

@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { ILike, Repository } from 'typeorm';
 import { Doctor } from './entities/doctor.entity';
 import { CreateDoctorDto, DoctorQueryDto, UpdateDoctorDto } from './dto/create-doctor.dto';
 
@@ -11,38 +11,55 @@ export class DoctorsService {
     private readonly doctorRepo: Repository<Doctor>,
   ) {}
 
-  private baseQuery() {
-    return this.doctorRepo
-      .createQueryBuilder('doctor')
-      .leftJoinAndSelect('doctor.user', 'user')
-      .leftJoinAndSelect('doctor.specialty', 'specialty')
-      .loadRelationIdAndMap('doctor.appointmentCount', 'doctor.appointments');
-  }
-
   async findAll(query: DoctorQueryDto) {
     const { page = 1, limit = 10, search, specialtyId, degree } = query;
-    const qb = this.baseQuery();
+
+    // search theo user.fullName hoặc licenseNumber cần join -> dùng QueryBuilder tối thiểu
     if (search) {
-      qb.andWhere(
-        '(LOWER(user.fullName) LIKE :s OR LOWER(doctor.licenseNumber) LIKE :s)',
-        { s: `%${search.toLowerCase()}%` },
-      );
+      const qb = this.doctorRepo
+        .createQueryBuilder('doctor')
+        .leftJoinAndSelect('doctor.user', 'user')
+        .leftJoinAndSelect('doctor.specialty', 'specialty')
+        .andWhere(
+          '(LOWER(user.fullName) LIKE :s OR LOWER(doctor.licenseNumber) LIKE :s)',
+          { s: `%${search.toLowerCase()}%` },
+        );
+      if (specialtyId) qb.andWhere('doctor.specialtyId = :specialtyId', { specialtyId });
+      if (degree) qb.andWhere('doctor.degree = :degree', { degree });
+      const total = await qb.getCount();
+      const data = await qb.orderBy('user.fullName', 'ASC').skip((+page - 1) * +limit).take(+limit).getMany();
+      return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
     }
-    if (specialtyId) qb.andWhere('doctor.specialtyId = :specialtyId', { specialtyId });
-    if (degree) qb.andWhere('doctor.degree = :degree', { degree });
-    const total = await qb.getCount();
-    const data = await qb.orderBy('user.fullName', 'ASC').skip((+page - 1) * +limit).take(+limit).getMany();
+
+    const where: Record<string, any> = {};
+    if (specialtyId) where.specialtyId = specialtyId;
+    if (degree) where.degree = degree;
+
+    const [data, total] = await this.doctorRepo.findAndCount({
+      where,
+      relations: { user: true, specialty: true },
+      order: { user: { fullName: 'ASC' } },
+      skip: (+page - 1) * +limit,
+      take: +limit,
+    });
+
     return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
   }
 
   async findById(id: string) {
-    const doctor = await this.baseQuery().where('doctor.id = :id', { id }).getOne();
+    const doctor = await this.doctorRepo.findOne({
+      where: { id },
+      relations: { user: true, specialty: true },
+    });
     if (!doctor) throw new NotFoundException(`Không tìm thấy bác sĩ ID: ${id}`);
     return doctor;
   }
 
   async findByUserId(userId: string) {
-    return this.baseQuery().where('doctor.userId = :userId', { userId }).getOne();
+    return this.doctorRepo.findOne({
+      where: { userId },
+      relations: { user: true, specialty: true },
+    });
   }
 
   async create(dto: CreateDoctorDto) {

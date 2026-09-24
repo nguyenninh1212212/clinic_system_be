@@ -1,9 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { ILike, Repository } from 'typeorm';
 import { Specialty } from './entities/specialty.entity';
 import { CreateSpecialtyDto, SpecialtyQueryDto, UpdateSpecialtyDto } from './dto/create-specialty.dto';
-import { ApiResponse } from 'src/core/base/api-response';
 
 @Injectable()
 export class SpecialtiesService {
@@ -12,20 +11,16 @@ export class SpecialtiesService {
     private readonly specialtyRepo: Repository<Specialty>,
   ) {}
 
-  private baseQuery() {
-    return this.specialtyRepo
-      .createQueryBuilder('specialty')
-      .loadRelationCountAndMap('specialty.doctorCount', 'specialty.doctors');
-  }
-
   async findAll(query: SpecialtyQueryDto) {
     const { page = 1, limit = 10, search } = query;
-    const qb = this.baseQuery();
-    if (search) {
-      qb.andWhere('LOWER(specialty.name) LIKE :search', { search: `%${search.toLowerCase()}%` });
-    }
-    const total = await qb.getCount();
-    const data = await qb.orderBy('specialty.name', 'ASC').skip((+page - 1) * +limit).take(+limit).getMany();
+
+    const [data, total] = await this.specialtyRepo.findAndCount({
+      where: search ? { name: ILike(`%${search}%`) } : {},
+      order: { name: 'ASC' },
+      skip: (+page - 1) * +limit,
+      take: +limit,
+    });
+
     return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
   }
 
@@ -34,7 +29,7 @@ export class SpecialtiesService {
   }
 
   async findById(id: number) {
-    const specialty = await this.baseQuery().where('specialty.id = :id', { id }).getOne();
+    const specialty = await this.specialtyRepo.findOne({ where: { id } });
     if (!specialty) throw new NotFoundException(`Không tìm thấy chuyên khoa ID: ${id}`);
     return specialty;
   }
@@ -42,8 +37,7 @@ export class SpecialtiesService {
   async create(dto: CreateSpecialtyDto) {
     const existing = await this.specialtyRepo.findOne({ where: { name: dto.name } });
     if (existing) throw new ConflictException(`Chuyên khoa "${dto.name}" đã tồn tại`);
-    const saved = await this.specialtyRepo.save(this.specialtyRepo.create(dto));
-    return this.findById(saved.id);
+    return this.specialtyRepo.save(this.specialtyRepo.create(dto));
   }
 
   async update(id: number, dto: UpdateSpecialtyDto) {

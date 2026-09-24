@@ -1,7 +1,6 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
 import { PrescriptionItemsService } from './prescription_items.service';
-import { CreatePrescriptionItemDto } from './dto/create-prescription_item.dto';
-import { UpdatePrescriptionItemDto } from './dto/update-prescription_item.dto';
+import { CreatePrescriptionItemDto, UpdatePrescriptionItemDto } from './dto/create-prescription_item.dto';
 
 @Controller('prescription-items')
 export class PrescriptionItemsController {
@@ -13,22 +12,22 @@ export class PrescriptionItemsController {
   }
 
   @Get()
-  findAll() {
-    return this.prescriptionItemsService.findAll();
+  findByPrescription(@Query('prescriptionId') prescriptionId: string) {
+    return this.prescriptionItemsService.findByPrescriptionId(prescriptionId);
   }
 
   @Get(':id')
   findOne(@Param('id') id: string) {
-    return this.prescriptionItemsService.findOne(+id);
+    return this.prescriptionItemsService.findById(id);
   }
 
   @Patch(':id')
   update(@Param('id') id: string, @Body() updatePrescriptionItemDto: UpdatePrescriptionItemDto) {
-    return this.prescriptionItemsService.update(+id, updatePrescriptionItemDto);
+    return this.prescriptionItemsService.update(id, updatePrescriptionItemDto);
   }
 
   @Delete(':id')
   remove(@Param('id') id: string) {
-    return this.prescriptionItemsService.remove(+id);
+    return this.prescriptionItemsService.remove(id);
   }
 }

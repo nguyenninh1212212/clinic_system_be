@@ -24,32 +24,51 @@ export class AppointmentsService {
     private readonly appointmentRepo: Repository<Appointment>,
   ) {}
 
-  private baseQuery() {
-    return this.appointmentRepo
-      .createQueryBuilder('appointment')
-      .leftJoinAndSelect('appointment.patient', 'patient')
-      .leftJoinAndSelect('appointment.doctor', 'doctor')
-      .leftJoinAndSelect('doctor.user', 'doctorUser');
-  }
-
   async findAll(query: AppointmentQueryDto) {
     const { page = 1, limit = 10, patientId, doctorId, status, date } = query;
-    const qb = this.baseQuery();
-    if (patientId) qb.andWhere('appointment.patientId = :patientId', { patientId });
-    if (doctorId) qb.andWhere('appointment.doctorId = :doctorId', { doctorId });
-    if (status) qb.andWhere('appointment.status = :status', { status });
-    if (date) qb.andWhere('DATE(appointment.appointmentDate) = :date', { date });
-    const total = await qb.getCount();
-    const data = await qb.orderBy('appointment.appointmentDate', 'DESC').skip((+page - 1) * +limit).take(+limit).getMany();
+
+    const where: Record<string, any> = {};
+    if (patientId) where.patientId = patientId;
+    if (doctorId) where.doctorId = doctorId;
+    if (status) where.status = status;
+
+    // Nếu có filter date thì dùng QueryBuilder (DATE() function không hỗ trợ trong find options)
+    if (date) {
+      const qb = this.appointmentRepo
+        .createQueryBuilder('appointment')
+        .leftJoinAndSelect('appointment.patient', 'patient')
+        .leftJoinAndSelect('appointment.doctor', 'doctor')
+        .leftJoinAndSelect('doctor.user', 'doctorUser')
+        .andWhere('DATE(appointment.appointmentDate) = :date', { date });
+      if (patientId) qb.andWhere('appointment.patientId = :patientId', { patientId });
+      if (doctorId) qb.andWhere('appointment.doctorId = :doctorId', { doctorId });
+      if (status) qb.andWhere('appointment.status = :status', { status });
+      const total = await qb.getCount();
+      const data = await qb.orderBy('appointment.appointmentDate', 'DESC').skip((+page - 1) * +limit).take(+limit).getMany();
+      return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
+    }
+
+    const [data, total] = await this.appointmentRepo.findAndCount({
+      where,
+      relations: { patient: true, doctor: { user: true } },
+      order: { appointmentDate: 'DESC' },
+      skip: (+page - 1) * +limit,
+      take: +limit,
+    });
+
     return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
   }
 
   async findById(id: string) {
-    const appointment = await this.baseQuery()
-      .leftJoinAndSelect('appointment.triageResult', 'triageResult')
-      .leftJoinAndSelect('appointment.examination', 'examination')
-      .where('appointment.id = :id', { id })
-      .getOne();
+    const appointment = await this.appointmentRepo.findOne({
+      where: { id },
+      relations: {
+        patient: true,
+        doctor: { user: true },
+        triageResult: true,
+        examination: true,
+      },
+    });
     if (!appointment) throw new NotFoundException(`Không tìm thấy cuộc hẹn ID: ${id}`);
     return appointment;
   }

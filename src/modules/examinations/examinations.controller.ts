@@ -1,7 +1,6 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
 import { ExaminationsService } from './examinations.service';
-import { CreateExaminationDto } from './dto/create-examination.dto';
-import { UpdateExaminationDto } from './dto/update-examination.dto';
+import { CreateExaminationDto, UpdateExaminationDto } from './dto/create-examination.dto';
 
 @Controller('examinations')
 export class ExaminationsController {
@@ -13,22 +12,26 @@ export class ExaminationsController {
   }
 
   @Get()
-  findAll() {
-    return this.examinationsService.findAll();
+  findAll(
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+    @Query('doctorId') doctorId?: string,
+  ) {
+    return this.examinationsService.findAll(page, limit, doctorId);
   }
 
   @Get(':id')
   findOne(@Param('id') id: string) {
-    return this.examinationsService.findOne(+id);
+    return this.examinationsService.findById(id);
   }
 
   @Patch(':id')
   update(@Param('id') id: string, @Body() updateExaminationDto: UpdateExaminationDto) {
-    return this.examinationsService.update(+id, updateExaminationDto);
+    return this.examinationsService.update(id, updateExaminationDto);
   }
 
   @Delete(':id')
   remove(@Param('id') id: string) {
-    return this.examinationsService.remove(+id);
+    return this.examinationsService.remove(id);
   }
 }

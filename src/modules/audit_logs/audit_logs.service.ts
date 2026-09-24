@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Between, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import { AuditLog } from './entities/audit_log.entity';
 import { AuditLogQueryDto, CreateAuditLogDto } from './dto/create-audit_log.dto';
 
@@ -11,20 +11,28 @@ export class AuditLogsService {
     private readonly auditRepo: Repository<AuditLog>,
   ) {}
 
-  private baseQuery() {
-    return this.auditRepo.createQueryBuilder('log');
-  }
-
   async findAll(query: AuditLogQueryDto) {
     const { page = 1, limit = 20, userId, action, entityName, dateFrom, dateTo } = query;
-    const qb = this.baseQuery();
-    if (userId) qb.andWhere('log.userId = :userId', { userId });
-    if (action) qb.andWhere('log.action = :action', { action });
-    if (entityName) qb.andWhere('log.entityName = :entityName', { entityName });
-    if (dateFrom) qb.andWhere('log.createdAt >= :dateFrom', { dateFrom: new Date(dateFrom) });
-    if (dateTo) qb.andWhere('log.createdAt <= :dateTo', { dateTo: new Date(dateTo + 'T23:59:59Z') });
-    const total = await qb.getCount();
-    const data = await qb.orderBy('log.createdAt', 'DESC').skip((+page - 1) * +limit).take(+limit).getMany();
+
+    const where: Record<string, any> = {};
+    if (userId) where.userId = userId;
+    if (action) where.action = action;
+    if (entityName) where.entityName = entityName;
+    if (dateFrom && dateTo) {
+      where.createdAt = Between(new Date(dateFrom), new Date(dateTo + 'T23:59:59Z'));
+    } else if (dateFrom) {
+      where.createdAt = MoreThanOrEqual(new Date(dateFrom));
+    } else if (dateTo) {
+      where.createdAt = LessThanOrEqual(new Date(dateTo + 'T23:59:59Z'));
+    }
+
+    const [data, total] = await this.auditRepo.findAndCount({
+      where,
+      order: { createdAt: 'DESC' },
+      skip: (+page - 1) * +limit,
+      take: +limit,
+    });
+
     return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
   }
 
