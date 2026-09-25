@@ -4,13 +4,12 @@ import { JwtService } from '@nestjs/jwt';
 import { PatientsService } from './patients.service';
 import { PatientsController } from './patients.controller';
 import { Patient } from './entities/patient.entity';
-import { AppointmentsModule } from '../appointments/appointments.module';
-import { Appointment } from '../appointments/entities/appointment.entity';
+import { CacheHelper } from 'src/core/cache/cache.helper';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Patient, Appointment])],
+  imports: [TypeOrmModule.forFeature([Patient])],
   controllers: [PatientsController],
   providers: [PatientsService, JwtService],
-  exports: [PatientsService],
+  exports: [PatientsService, TypeOrmModule],
 })
 export class PatientsModule {}

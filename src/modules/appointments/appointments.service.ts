@@ -12,7 +12,7 @@ import {
   UpdateAppointmentDto,
   UpdateAppointmentStatusDto,
 } from './dto/create-appointment.dto';
-import { AppointmentStatus } from 'src/core/enums/commom.enum';
+import { AppointmentStatus, BookingType } from 'src/core/enums/commom.enum';
 import { ExaminationsService } from '../examinations/examinations.service';
 import { DoctorShift } from '../doctors/entities/doctor-shift.entity';
 import dayjs from 'dayjs';
@@ -187,13 +187,68 @@ async findById(id: string) {
     return await this.examinationServ.findByAppointmentId(id);
   }
 
-  async create(dto: CreateAppointmentDto) {
+  async create(dto: CreateAppointmentDto, bookedByUserId?: string) {
     const appointmentDate = new Date(dto.appointmentDate);
     await this.validateSchedule(dto.doctorId, appointmentDate);
+
+    // Xác định loại booking:
+    // - Nếu không có bookedByUserId → walk-in tại quầy
+    // - Nếu bookedByUserId === patient.userId → tự đặt cho bản thân
+    // - Còn lại → đặt hộ cho người thân
+    let bookingType: BookingType = BookingType.RECEPTION_WALK_IN;
+    if (bookedByUserId) {
+      bookingType =
+        dto.bookedByUserId === undefined
+          ? BookingType.PROXY_FAMILY
+          : BookingType.SELF;
+      // Sẽ được xác định chính xác hơn ở tầng controller/service caller
+      bookingType = dto.bookingType ?? BookingType.PROXY_FAMILY;
+    }
+
     const saved = await this.appointmentRepo.save(
-      this.appointmentRepo.create({ ...dto, appointmentDate }),
+      this.appointmentRepo.create({
+        ...dto,
+        appointmentDate,
+        bookedByUserId: bookedByUserId ?? undefined,
+        bookingType,
+      }),
     );
     return this.findById(saved.id);
+  }
+
+  /**
+   * Lấy danh sách lịch hẹn mà một User đã đặt hộ cho người khác.
+   * Dùng cho màn hình "Lịch hẹn tôi đã đặt hộ".
+   */
+  async findByBookerUserId(bookedByUserId: string, query: AppointmentQueryDto) {
+    const { page = 1, limit = 10, status } = query;
+    const where: FindOptionsWhere<Appointment> = { bookedByUserId };
+    if (status) where.status = status;
+
+    const [data, total] = await this.appointmentRepo.findAndCount({
+      where,
+      relations: { patient: true, doctor: { user: true } },
+      select: {
+        id: true,
+        patientId: true,
+        bookedByUserId: true,
+        bookingType: true,
+        appointmentDate: true,
+        status: true,
+        notes: true,
+        queueNumber: true,
+        patient: { id: true, fullName: true, dateOfBirth: true, gender: true },
+        doctor: { id: true, user: { id: true, fullName: true, avatar: true } },
+      },
+      order: { appointmentDate: 'DESC' },
+      skip: (+page - 1) * +limit,
+      take: +limit,
+    });
+
+    return {
+      data,
+      pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) },
+    };
   }
 
   async update(id: string, dto: UpdateAppointmentDto) {

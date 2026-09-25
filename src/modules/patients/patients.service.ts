@@ -1,8 +1,16 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, Repository } from 'typeorm';
+import { ILike, IsNull, Not, Or, Repository } from 'typeorm';
 import { Patient } from './entities/patient.entity';
-import { CreatePatientDto, PatientQueryDto, UpdatePatientDto } from './dto/create-patient.dto';
+import {
+  CreatePatientDto,
+  PatientQueryDto,
+  UpdatePatientDto,
+} from './dto/create-patient.dto';
 import { CacheHelper } from 'src/core/cache/cache.helper';
 
 const NS = 'patients';
@@ -13,7 +21,7 @@ export class PatientsService {
     @InjectRepository(Patient)
     private readonly patientRepo: Repository<Patient>,
     private readonly cache: CacheHelper,
-  ) { }
+  ) {}
 
   async findAll(query: PatientQueryDto) {
     const { page = 1, limit = 10, search, gender } = query;
@@ -25,10 +33,12 @@ export class PatientsService {
       async () => {
         const where: any[] = search
           ? [
-            { fullName: ILike(`%${search}%`), ...(gender && { gender }) },
-            { phone: ILike(`%${search}%`), ...(gender && { gender }) },
-            { identityNumber: ILike(`%${search}%`), ...(gender && { gender }) },
-          ]
+              { fullName: ILike(`%${search}%`), ...(gender && { gender }) },
+              { phone: ILike(`%${search}%`), ...(gender && { gender }) },
+              { identityNumber: ILike(`%${search}%`), ...(gender && { gender }) },
+              { patientCode: ILike(`%${search}%`), ...(gender && { gender }) },
+              { insuranceCode: ILike(`%${search}%`), ...(gender && { gender }) },
+            ]
           : gender
             ? [{ gender }]
             : [{}];
@@ -59,7 +69,8 @@ export class PatientsService {
       `detail:${id}`,
       async () => {
         const patient = await this.patientRepo.findOne({ where: { id } });
-        if (!patient) throw new NotFoundException(`Không tìm thấy bệnh nhân ID: ${id}`);
+        if (!patient)
+          throw new NotFoundException(`Không tìm thấy bệnh nhân ID: ${id}`);
         return patient;
       },
       { ttl: 120, namespace: NS },
@@ -67,17 +78,120 @@ export class PatientsService {
   }
 
   /**
-   * Trả về hồ sơ bệnh nhân của user đang đăng nhập.
-   * Dùng cho bệnh nhân tự xem hồ sơ của mình (/patients/me).
+   * Trả về hồ sơ bệnh nhân của user đang đăng nhập (quan hệ SELF).
    */
   async findMe(userId: string): Promise<Patient | null> {
     return this.patientRepo.findOne({ where: { userId } });
   }
 
+  // ---------------------------------------------------------------------------
+  // Tạo mới
+  // ---------------------------------------------------------------------------
 
-  async linkUserToPatient(userId: string, phone: string): Promise<void> {
+  async create(dto: CreatePatientDto) {
+    await this.assertNoDuplicate(dto);
+
+    const patientCode = await this.generatePatientCode();
+    const saved = await this.patientRepo.save(
+      this.patientRepo.create({ ...dto, patientCode }),
+    );
+
+    await this.cache.invalidateNamespace(NS);
+    return this.findById(saved.id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Cập nhật
+  // ---------------------------------------------------------------------------
+
+  async update(id: string, dto: UpdatePatientDto) {
+    const existing = await this.patientRepo.findOne({ where: { id } });
+    if (!existing)
+      throw new NotFoundException(`Không tìm thấy bệnh nhân ID: ${id}`);
+
+    await this.assertNoDuplicate(dto, id);
+
+    await this.patientRepo.update(id, dto as any);
+    await this.cache.invalidateNamespace(NS);
+    return this.findById(id);
+  }
+
+  async remove(id: string) {
+    const existing = await this.patientRepo.findOne({ where: { id } });
+    if (!existing)
+      throw new NotFoundException(`Không tìm thấy bệnh nhân ID: ${id}`);
+    await this.patientRepo.delete(id);
+    await this.cache.invalidateNamespace(NS);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Linking — Liên kết hồ sơ bệnh nhân với tài khoản người dùng
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Thuật toán matching đa cấp — tìm hồ sơ bệnh nhân chưa có tài khoản
+   * phù hợp với thông tin người dùng vừa đăng ký.
+   *
+   * Ưu tiên:
+   *  1. Hard match: identity_number + date_of_birth (tin cậy 100%)
+   *  2. Hard match: insurance_code (tin cậy 100%)
+   *  3. Soft match: email (tin cậy trung bình — dùng cho backward compat)
+   *
+   * Trả về Patient nếu tìm thấy, null nếu không.
+   */
+  async findMatchingPatientForUser(
+    email: string,
+    identityNumber?: string,
+    dateOfBirth?: Date,
+    insuranceCode?: string,
+  ): Promise<Patient | null> {
+    // 1. Hard match bằng CCCD + ngày sinh
+    if (identityNumber && dateOfBirth) {
+      const byId = await this.patientRepo.findOne({
+        where: { identityNumber, userId: IsNull() },
+      });
+      if (byId && byId.dateOfBirth) {
+        const patDob = new Date(byId.dateOfBirth).toISOString().split('T')[0];
+        const userDob = new Date(dateOfBirth).toISOString().split('T')[0];
+        if (patDob === userDob) return byId;
+      }
+    }
+
+    // 2. Hard match bằng mã BHYT
+    if (insuranceCode) {
+      const byInsurance = await this.patientRepo.findOne({
+        where: { insuranceCode, userId: IsNull() },
+      });
+      if (byInsurance) return byInsurance;
+    }
+
+    // 3. Soft match bằng email (chỉ khi email hồ sơ được gán duy nhất)
+    if (email) {
+      const byEmail = await this.patientRepo.findOne({
+        where: { email: email.toLowerCase(), userId: IsNull() },
+      });
+      if (byEmail) return byEmail;
+    }
+
+    return null;
+  }
+
+  /**
+   * Gắn user_id vào hồ sơ bệnh nhân sau khi xác minh thành công.
+   * Chỉ gán nếu hồ sơ chưa có userId (tránh ghi đè).
+   */
+  async linkUserToPatient(patientId: string, userId: string): Promise<void> {
+    await this.patientRepo.update(patientId, { userId });
+    await this.cache.invalidateNamespace(NS);
+  }
+
+  /**
+   * Backward-compatible: tìm bằng phone và gắn userId nếu chưa có.
+   * @deprecated Dùng findMatchingPatientForUser() thay thế.
+   */
+  async linkUserToPatientByPhone(userId: string, phone: string): Promise<void> {
     const patient = await this.patientRepo.findOne({
-      where: { phone: phone },
+      where: { phone },
     });
     if (patient && !patient.userId) {
       await this.patientRepo.update(patient.id, { userId });
@@ -85,44 +199,56 @@ export class PatientsService {
     }
   }
 
-  async create(dto: CreatePatientDto) {
-    if (dto.phone) {
-      const dup = await this.patientRepo.findOne({ where: { phone: dto.phone } });
-      if (dup) throw new BadRequestException(`Số điện thoại "${dto.phone}" đã được đăng ký`);
-    }
+  // ---------------------------------------------------------------------------
+  // Helpers
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Sinh mã bệnh nhân nội bộ: BN-YYYY-XXXXXX (tăng dần).
+   */
+  async generatePatientCode(): Promise<string> {
+    const year = new Date().getFullYear();
+    const prefix = `BN-${year}-`;
+
+    const last = await this.patientRepo
+      .createQueryBuilder('p')
+      .where('p.patient_code LIKE :prefix', { prefix: `${prefix}%` })
+      .orderBy('p.patient_code', 'DESC')
+      .getOne();
+
+    const lastNum = last
+      ? parseInt(last.patientCode.replace(prefix, ''), 10)
+      : 0;
+
+    return `${prefix}${String(lastNum + 1).padStart(6, '0')}`;
+  }
+
+  /**
+   * Kiểm tra trùng lặp CCCD và mã BHYT trước khi tạo / cập nhật.
+   */
+  private async assertNoDuplicate(
+    dto: Partial<CreatePatientDto>,
+    excludeId?: string,
+  ): Promise<void> {
     if (dto.identityNumber) {
-      const dup = await this.patientRepo.findOne({ where: { identityNumber: dto.identityNumber } });
-      if (dup) throw new BadRequestException(`CCCD/CMND "${dto.identityNumber}" đã tồn tại`);
+      const dup = await this.patientRepo.findOne({
+        where: { identityNumber: dto.identityNumber },
+      });
+      if (dup && dup.id !== excludeId) {
+        throw new BadRequestException(
+          `CCCD/CMND "${dto.identityNumber}" đã tồn tại trong hệ thống`,
+        );
+      }
     }
-    const saved = await this.patientRepo.save(this.patientRepo.create(dto));
-
-    // Flush toàn bộ cache của namespace 'patients' sau khi tạo mới
-    await this.cache.invalidateNamespace(NS);
-
-    return this.findById(saved.id);
-  }
-
-  async update(id: string, dto: UpdatePatientDto) {
-    const existing = await this.patientRepo.findOne({ where: { id } });
-    if (!existing) throw new NotFoundException(`Không tìm thấy bệnh nhân ID: ${id}`);
-    if (dto.phone && dto.phone !== existing.phone) {
-      const dup = await this.patientRepo.findOne({ where: { phone: dto.phone } });
-      if (dup) throw new BadRequestException(`Số điện thoại "${dto.phone}" đã được đăng ký`);
+    if ((dto as any).insuranceCode) {
+      const dup = await this.patientRepo.findOne({
+        where: { insuranceCode: (dto as any).insuranceCode },
+      });
+      if (dup && dup.id !== excludeId) {
+        throw new BadRequestException(
+          `Mã BHYT "${(dto as any).insuranceCode}" đã tồn tại trong hệ thống`,
+        );
+      }
     }
-    await this.patientRepo.update(id, dto as any);
-
-    // Flush cache sau khi update
-    await this.cache.invalidateNamespace(NS);
-
-    return this.findById(id);
-  }
-
-  async remove(id: string) {
-    const existing = await this.patientRepo.findOne({ where: { id } });
-    if (!existing) throw new NotFoundException(`Không tìm thấy bệnh nhân ID: ${id}`);
-    await this.patientRepo.delete(id);
-
-    // Flush cache sau khi xóa
-    await this.cache.invalidateNamespace(NS);
   }
 }

@@ -5,7 +5,6 @@ import { RedisService } from 'src/core/cache/redis-cache.service';
 import { AuthProvider, UserRole } from 'src/core/enums/commom.enum';
 import { FindOptionsWhere, In, Repository } from 'typeorm';
 import { Permission } from '../permissions/entities/permission.entity';
-// import { StorageService } from '../storage/storage.service';
 import { ChangePasswordByUserDto, CreateUserDto, UpdateUserDto, UpdateUserPermissionDto } from './dto/user.dto';
 import { UserProvider } from './entities/user-provider.entity';
 import { User } from './entities/user.entity';
@@ -13,6 +12,9 @@ import { IUser, IUserPaginationFilter, IUserPaginationResult } from './interface
 import { RegisterDto } from '../auth/dto/social-login.dto';
 import { SocialProfile } from '../auth/social-auth.service';
 import { Patient } from '../patients/entities/patient.entity';
+import { PatientsService } from '../patients/patients.service';
+import { UserPatientAccessService } from '../user_patient_access/user-patient-access.service';
+import { PatientRelationship } from 'src/core/enums/commom.enum';
 
 @Injectable()
 export class UsersService {
@@ -26,8 +28,10 @@ export class UsersService {
     @InjectRepository(Patient)
     private readonly patientRepository: Repository<Patient>,
     private readonly redisService: RedisService,
+    private readonly patientsService: PatientsService,
+    private readonly userPatientAccessService: UserPatientAccessService,
     // private readonly storageService: StorageService,
-  ) {}
+  ) { }
 
   async findByEmail(email: string) {
     return this.usersRepository.findOne({ where: { email } });
@@ -127,11 +131,11 @@ export class UsersService {
       positionId: user.positionId,
       position: user.position
         ? {
-            positionCode: user.position.positionCode,
-            positionTitle: user.position.positionTitle,
-            description: user.position.description,
-            level: user.position.level,
-          }
+          positionCode: user.position.positionCode,
+          positionTitle: user.position.positionTitle,
+          description: user.position.description,
+          level: user.position.level,
+        }
         : undefined,
     };
   }
@@ -170,11 +174,11 @@ export class UsersService {
       createdAt: user.createdAt,
       position: user.position
         ? {
-            positionCode: user.position.positionCode,
-            positionTitle: user.position.positionTitle,
-            description: user.position.description,
-            level: user.position.level,
-          }
+          positionCode: user.position.positionCode,
+          positionTitle: user.position.positionTitle,
+          description: user.position.description,
+          level: user.position.level,
+        }
         : undefined,
     }));
 
@@ -290,15 +294,34 @@ export class UsersService {
   }
 
   /**
-   * Link hồ sơ bệnh nhân vào tài khoản vừa đăng ký.
-   * Được gọi sau khi tạo User thành công.
+   * Link hồ sơ bệnh nhân vào tài khoản vừa đăng ký bằng thuật toán matching đa cấp.
+   * Thứ tự ưu tiên:
+   *   1. CCCD + Ngày sinh (hard match, độ tin cậy 100%)
+   *   2. Mã BHYT         (hard match, độ tin cậy 100%)
+   *   3. Email            (soft match, cần thận vì có thể trùng email giữa người thân)
+   *
+   * Sau khi link thành công:
+   *   - Tạo UserPatientAccess với SELF + FULL_ACCESS
+   *   - Hạ cấp quyền của những người đặt hộ trước xuống BOOKING_ONLY
    */
-  private async linkPatientProfile(userId: string, email: string): Promise<void> {
-    const patient = await this.patientRepository.findOne({
-      where: { email: email.toLowerCase() },
-    });
+  private async linkPatientProfile(
+    userId: string,
+    email: string,
+    identityNumber?: string,
+    dateOfBirth?: Date,
+    insuranceCode?: string,
+  ): Promise<void> {
+    const patient = await this.patientsService.findMatchingPatientForUser(
+      email,
+      identityNumber,
+      dateOfBirth,
+      insuranceCode,
+    );
+
     if (patient && !patient.userId) {
-      await this.patientRepository.update(patient.id, { userId });
+      await this.patientsService.linkUserToPatient(patient.id, userId);
+      await this.userPatientAccessService.createSelfAccessAfterLink(userId, patient.id);
+
     }
   }
 

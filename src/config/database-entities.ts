@@ -19,6 +19,7 @@ import { StockTransaction } from 'src/modules/stock_transactions/entities/stock_
 import { AuditLog } from 'src/modules/audit_logs/entities/audit_log.entity';
 import { Invoice } from 'src/modules/invoices/entities/invoice.entity';
 import { InvoiceItem } from 'src/modules/invoices/entities/invoice-item.entity';
+import { UserPatientAccess } from 'src/modules/user_patient_access/entities/user-patient-access.entity';
 
 export const DATABASE_ENTITIES = [
   User,
@@ -40,4 +41,5 @@ export const DATABASE_ENTITIES = [
   AuditLog,
   Invoice,
   InvoiceItem,
+  UserPatientAccess,
 ];

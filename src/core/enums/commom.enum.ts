@@ -124,3 +124,37 @@ export enum PharmacyPrescriptionStatus {
   COMPLETED = 'COMPLETED',
   CANCELLED = 'CANCELLED',
 }
+
+export enum PatientRelationship {
+  SELF = 'SELF',         // Chính bản thân
+  PARENT = 'PARENT',     // Cha/Mẹ
+  CHILD = 'CHILD',       // Con cái
+  SPOUSE = 'SPOUSE',     // Vợ/Chồng
+  GUARDIAN = 'GUARDIAN', // Người giám hộ hợp pháp
+  SIBLING = 'SIBLING',   // Anh/Chị/Em
+  OTHER = 'OTHER',       // Quan hệ khác
+}
+
+/** Mức quyền truy cập thông tin y tế */
+export enum PatientAccessLevel {
+  /** Xem toàn bộ: bệnh án, toa thuốc, lịch hẹn, chẩn đoán */
+  FULL_ACCESS = 'FULL_ACCESS',
+  /** Chỉ đặt/hủy lịch và xem trạng thái lịch do mình đặt hộ */
+  BOOKING_ONLY = 'BOOKING_ONLY',
+  /** Xem lịch hẹn + thông tin cá nhân, KHÔNG xem bệnh án/chẩn đoán nhạy cảm */
+  ADMINISTRATIVE = 'ADMINISTRATIVE',
+}
+
+/** Trạng thái quan hệ ủy quyền */
+export enum AccessStatus {
+  ACTIVE = 'ACTIVE',
+  PENDING_APPROVAL = 'PENDING_APPROVAL', // Chờ bệnh nhân chính chủ duyệt
+  REVOKED = 'REVOKED',                   // Đã bị thu hồi
+}
+
+/** Loại booking: ai tạo lịch, tạo như thế nào */
+export enum BookingType {
+  SELF = 'SELF',                       // Tự đặt cho bản thân
+  PROXY_FAMILY = 'PROXY_FAMILY',       // Người thân đặt hộ qua app
+  RECEPTION_WALK_IN = 'RECEPTION_WALK_IN', // Lễ tân/bác sĩ tạo tại quầy
+}

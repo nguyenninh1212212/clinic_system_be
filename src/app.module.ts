@@ -27,6 +27,7 @@ import { StockTransactionsModule } from './modules/stock_transactions/stock_tran
 import { AuditLogsModule } from './modules/audit_logs/audit_logs.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
+import { UserPatientAccessModule } from './modules/user_patient_access/user-patient-access.module';
 
 const logger = new Logger('Database');
 
@@ -59,6 +60,7 @@ const logger = new Logger('Database');
     AuditLogsModule,
     InvoicesModule,
     DoctorsModule,
+    UserPatientAccessModule,
 
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],

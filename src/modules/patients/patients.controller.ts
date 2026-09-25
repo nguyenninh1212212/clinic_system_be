@@ -14,14 +14,14 @@ import { PatientsService } from './patients.service';
 @UseGuards(JwtGuard, RolesGuard)
 @Controller('patients')
 export class PatientsController {
-  constructor(private readonly patientsService: PatientsService) {}
+  constructor(private readonly patientsService: PatientsService) { }
 
   @Get()
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
   @ApiOperation({ summary: 'Danh sách bệnh nhân' })
   async findAll(@Query() query: PatientQueryDto) {
     const result = await this.patientsService.findAll(query);
-    return AppResponse.paginated(result, 'Lấy danh sách bệnh nhân thành công');
+    return result
   }
 
   @Get('me')
