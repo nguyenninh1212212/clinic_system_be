@@ -38,7 +38,7 @@ export class PrescriptionItem extends BaseEntity {
   @ManyToOne(
     () => Prescription,
     (prescription) => prescription.items,
-    { eager: false, nullable: false },
+    {   onDelete: 'CASCADE', eager: false, nullable: false },
   )
   @JoinColumn({ name: 'prescription_id' })
   prescription: Prescription;

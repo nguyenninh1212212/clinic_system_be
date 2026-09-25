@@ -28,7 +28,7 @@ export class Prescription extends BaseEntity {
   @Column({ name: 'valid_until', type: 'date', nullable: true })
   validUntil: Date;
 
-  @Column({ name: 'valid_until', type: 'enum', enum: PharmacyPrescriptionStatus,default:PharmacyPrescriptionStatus.PROCESSING})
+  @Column({ name: 'pharmacy_status', type: 'enum', enum: PharmacyPrescriptionStatus,default:PharmacyPrescriptionStatus.PROCESSING})
   pharmacyStatus: PharmacyPrescriptionStatus;
 
   @OneToOne(() => Examination, (examination) => examination.prescription, {
@@ -40,7 +40,7 @@ export class Prescription extends BaseEntity {
 
   @OneToMany(() => PrescriptionItem, (item) => item.prescription, {
     eager: false,
-    cascade: ['insert', 'update'],
+    cascade: true,
   })
   items: PrescriptionItem[];
 }
