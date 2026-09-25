@@ -135,8 +135,8 @@ export class MedicinesService {
   }
 
   async importFromExcel(buffer: Buffer, fileName: string) {
-    if (!/\.xlsx$/i.test(fileName)) {
-      throw new BadRequestException('Chỉ hỗ trợ file Excel có định dạng .xlsx');
+    if (!/\.xlsx?$/i.test(fileName)) {
+      throw new BadRequestException('Chỉ hỗ trợ file Excel có định dạng .xls hoặc .xlsx');
     }
 
     const workbook = new Workbook();
@@ -249,7 +249,7 @@ export class MedicinesService {
   private parseExcelMedicine(row: Row, headers: Map<string, number>, rowNumber: number): CreateMedicineDto {
     const value = (header: string) => {
       const column = headers.get(header);
-      return column ? this.readExcelCellValue(row.getCell(column).value) : '';
+      return column ? this.normalizeExcelText(row.getCell(column).value) : '';
     };
     const name = value('name');
     const unit = value('unit');
@@ -296,18 +296,6 @@ export class MedicinesService {
       .replace(/Đ/g, 'D')
       .replace(/[\s_-]+/g, '')
       .toLowerCase();
-  }
-
-  private readExcelCellValue(value: unknown): string {
-    if (value === null || value === undefined) return '';
-    if (typeof value === 'object' && value !== null && 'result' in value) {
-      return String(value.result).trim();
-    }
-    if (typeof value === 'object' && value !== null && 'richText' in value) {
-      const richText = (value as { richText: Array<{ text: string }> }).richText;
-      return richText.map(({ text }) => text).join('').trim();
-    }
-    return String(value).trim();
   }
 
   private isEmptyExcelRow(row: Row): boolean {

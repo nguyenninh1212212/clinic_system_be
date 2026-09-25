@@ -36,7 +36,7 @@ export class MedicinesController {
     },
   })
   @UseInterceptors(FileInterceptor('file'))
-  import(@UploadedFile() file: { buffer: Buffer; originalname: string }) {
+  import(@UploadedFile() file: Express.Multer.File) {
     if (!file) {
       throw new BadRequestException('Vui lòng tải lên file Excel');
     }
