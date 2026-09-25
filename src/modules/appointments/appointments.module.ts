@@ -5,9 +5,10 @@ import { AppointmentsService } from './appointments.service';
 import { AppointmentsController } from './appointments.controller';
 import { Appointment } from './entities/appointment.entity';
 import { ExaminationsModule } from '../examinations/examinations.module';
+import { DoctorShift } from '../doctors/entities/doctor-shift.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Appointment]),ExaminationsModule],
+  imports: [TypeOrmModule.forFeature([Appointment, DoctorShift]), ExaminationsModule],
   controllers: [AppointmentsController],
   providers: [AppointmentsService, JwtService],
   exports: [AppointmentsService],

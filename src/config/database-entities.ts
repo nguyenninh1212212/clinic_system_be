@@ -7,6 +7,7 @@ import { User } from 'src/modules/users/entities/user.entity';
 import { Patient } from 'src/modules/patients/entities/patient.entity';
 import { Specialty } from 'src/modules/specialties/entities/specialty.entity';
 import { Doctor } from 'src/modules/doctors/entities/doctor.entity';
+import { DoctorShift } from 'src/modules/doctors/entities/doctor-shift.entity';
 import { Appointment } from 'src/modules/appointments/entities/appointment.entity';
 import { TriageResult } from 'src/modules/triage_results/entities/triage_result.entity';
 import { Examination } from 'src/modules/examinations/entities/examination.entity';
@@ -27,6 +28,7 @@ export const DATABASE_ENTITIES = [
   Patient,
   Specialty,
   Doctor,
+  DoctorShift,
   Appointment,
   TriageResult,
   Examination,

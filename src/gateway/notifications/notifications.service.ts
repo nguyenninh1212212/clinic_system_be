@@ -27,6 +27,12 @@ export class NotificationGatewayService {
     }
   }
 
+  async sendToRoom(room: string, event: string, data: unknown) {
+    if (this.server) {
+      this.server.to(room).emit(event, data);
+    }
+  }
+
   async joinDepartmentRoom(client: Socket, departmentCode: string) {
     await client.join(`department_${departmentCode}`);
   }

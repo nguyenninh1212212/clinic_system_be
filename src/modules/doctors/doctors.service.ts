@@ -2,13 +2,17 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { InjectRepository } from '@nestjs/typeorm';
 import { ILike, Repository } from 'typeorm';
 import { Doctor } from './entities/doctor.entity';
+import { DoctorShift } from './entities/doctor-shift.entity';
 import { CreateDoctorDto, DoctorQueryDto, UpdateDoctorDto } from './dto/create-doctor.dto';
+import { CreateDoctorShiftDto } from './dto/doctor-shift.dto';
 
 @Injectable()
 export class DoctorsService {
   constructor(
     @InjectRepository(Doctor)
     private readonly doctorRepo: Repository<Doctor>,
+    @InjectRepository(DoctorShift)
+    private readonly shiftRepo: Repository<DoctorShift>,
   ) {}
 
   async findAll(query: DoctorQueryDto) {
@@ -89,5 +93,38 @@ export class DoctorsService {
       throw new BadRequestException(`Không thể xóa bác sĩ đang có ${existing.appointments.length} cuộc hẹn`);
     }
     await this.doctorRepo.delete(id);
+  }
+
+  async createShift(doctorId: string, dto: CreateDoctorShiftDto) {
+    await this.findById(doctorId);
+    if (dto.startTime >= dto.endTime) {
+      throw new BadRequestException('Giờ bắt đầu ca phải trước giờ kết thúc ca');
+    }
+
+    const overlappingShift = await this.shiftRepo
+      .createQueryBuilder('shift')
+      .where('shift.doctor_id = :doctorId', { doctorId })
+      .andWhere('shift.work_date = :workDate', { workDate: dto.workDate })
+      .andWhere('shift.start_time < :endTime', { endTime: dto.endTime })
+      .andWhere('shift.end_time > :startTime', { startTime: dto.startTime })
+      .getOne();
+    if (overlappingShift) {
+      throw new BadRequestException('Ca làm bị trùng với ca đã phân công cho bác sĩ');
+    }
+
+    return this.shiftRepo.save(this.shiftRepo.create({ doctorId, ...dto }));
+  }
+
+  async findShifts(doctorId: string, date?: string) {
+    await this.findById(doctorId);
+    const where: { doctorId: string; workDate?: string } = { doctorId };
+    if (date) where.workDate = date;
+    return this.shiftRepo.find({ where, order: { workDate: 'ASC', startTime: 'ASC' } });
+  }
+
+  async removeShift(shiftId: string) {
+    const shift = await this.shiftRepo.findOne({ where: { id: shiftId } });
+    if (!shift) throw new NotFoundException(`Không tìm thấy ca làm ID: ${shiftId}`);
+    await this.shiftRepo.delete(shiftId);
   }
 }

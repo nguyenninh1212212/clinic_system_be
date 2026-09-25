@@ -58,6 +58,7 @@ const logger = new Logger('Database');
     StockTransactionsModule,
     AuditLogsModule,
     InvoicesModule,
+    DoctorsModule,
 
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],

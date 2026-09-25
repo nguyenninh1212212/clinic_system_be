@@ -4,9 +4,11 @@ import { JwtService } from '@nestjs/jwt';
 import { PrescriptionItemsService } from './prescription_items.service';
 import { PrescriptionItemsController } from './prescription_items.controller';
 import { PrescriptionItem } from './entities/prescription_item.entity';
+import { Prescription } from '../prescriptions/entities/prescription.entity';
+import { NotificationGatewayModule } from '../../gateway/notifications/notifications.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([PrescriptionItem])],
+  imports: [TypeOrmModule.forFeature([PrescriptionItem, Prescription]), NotificationGatewayModule],
   controllers: [PrescriptionItemsController],
   providers: [PrescriptionItemsService, JwtService],
   exports: [PrescriptionItemsService],

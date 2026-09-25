@@ -9,6 +9,7 @@ import {
 import { BaseEntity } from '../../base/base.entity';
 import { Examination } from '../../examinations/entities/examination.entity';
 import { PrescriptionItem } from '../../prescription_items/entities/prescription_item.entity';
+import { PharmacyPrescriptionStatus } from 'src/core/enums/commom.enum';
 
 @Entity('prescriptions')
 export class Prescription extends BaseEntity {
@@ -26,6 +27,9 @@ export class Prescription extends BaseEntity {
 
   @Column({ name: 'valid_until', type: 'date', nullable: true })
   validUntil: Date;
+
+  @Column({ name: 'valid_until', type: 'enum', enum: PharmacyPrescriptionStatus,default:PharmacyPrescriptionStatus.PROCESSING})
+  pharmacyStatus: PharmacyPrescriptionStatus;
 
   @OneToOne(() => Examination, (examination) => examination.prescription, {
     eager: false,

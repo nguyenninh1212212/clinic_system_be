@@ -7,6 +7,7 @@ import { UserRole } from 'src/core/enums/commom.enum';
 import { JwtGuard } from 'src/core/guards/jwt.guard';
 import { RolesGuard } from 'src/core/guards/roles.guard';
 import { CreateDoctorDto, DoctorQueryDto, UpdateDoctorDto } from './dto/create-doctor.dto';
+import { CreateDoctorShiftDto, DoctorShiftQueryDto } from './dto/doctor-shift.dto';
 import { DoctorsService } from './doctors.service';
 
 @ApiTags('Doctors')
@@ -63,5 +64,25 @@ export class DoctorsController {
   async remove(@Param('id', ParseUUIDPipe) id: string) {
     await this.doctorsService.remove(id);
     return AppResponse.message('Xóa hồ sơ bác sĩ thành công');
+  }
+
+  @Post(':id/shifts')
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.MANAGER)
+  async createShift(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateDoctorShiftDto) {
+    const data = await this.doctorsService.createShift(id, dto);
+    return AppResponse.created(data, 'Phân công ca làm cho bác sĩ thành công');
+  }
+
+  @Get(':id/shifts')
+  async findShifts(@Param('id', ParseUUIDPipe) id: string, @Query() query: DoctorShiftQueryDto) {
+    const data = await this.doctorsService.findShifts(id, query.date);
+    return AppResponse.ok(data, 'Lấy ca làm của bác sĩ thành công');
+  }
+
+  @Delete('shifts/:shiftId')
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.MANAGER)
+  async removeShift(@Param('shiftId', ParseUUIDPipe) shiftId: string) {
+    await this.doctorsService.removeShift(shiftId);
+    return AppResponse.message('Xóa ca làm thành công');
   }
 }

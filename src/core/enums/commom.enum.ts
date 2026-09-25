@@ -116,3 +116,11 @@ export enum InvoiceItemType {
   MEDICINE = 'MEDICINE',
   COST = 'COST',
 }
+
+export enum PharmacyPrescriptionStatus {
+  NEW = 'NEW',
+  PROCESSING = 'PROCESSING',
+  READY = 'READY',
+  COMPLETED = 'COMPLETED',
+  CANCELLED = 'CANCELLED',
+}

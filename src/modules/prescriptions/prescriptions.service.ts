@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Prescription } from './entities/prescription.entity';
 import { CreatePrescriptionDto, UpdatePrescriptionDto } from './dto/create-prescription.dto';
 import { PrescriptionItemsService } from '../prescription_items/prescription_items.service';
+import { NotificationGatewayService } from '../../gateway/notifications/notifications.service';
 
 @Injectable()
 export class PrescriptionsService {
@@ -11,6 +12,7 @@ export class PrescriptionsService {
     @InjectRepository(Prescription)
     private readonly prescriptionRepo: Repository<Prescription>,
     private readonly prescriptionItemServ: PrescriptionItemsService,
+    private readonly notificationGateway: NotificationGatewayService,
   ) { }
 
   async findAll(page = 1, limit = 10) {
@@ -62,7 +64,13 @@ export class PrescriptionsService {
         validUntil: dto.validUntil ? new Date(dto.validUntil) : undefined,
       }),
     );
-    return this.findById(saved.id);
+    const prescription = await this.findById(saved.id);
+    await this.notificationGateway.sendToRoom('pharmacy', 'prescription.created', {
+      action: 'CREATED',
+      prescription,
+      message: 'Bác sĩ vừa tạo đơn thuốc mới',
+    });
+    return prescription;
   }
 
   async update(id: string, dto: UpdatePrescriptionDto) {

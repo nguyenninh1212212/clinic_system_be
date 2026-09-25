@@ -1,15 +1,36 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Between, FindOptionsWhere, Repository } from 'typeorm';
 import { Appointment } from './entities/appointment.entity';
-import { AppointmentQueryDto, CreateAppointmentDto, UpdateAppointmentDto, UpdateAppointmentStatusDto } from './dto/create-appointment.dto';
+import {
+  AppointmentQueryDto,
+  CreateAppointmentDto,
+  UpdateAppointmentDto,
+  UpdateAppointmentStatusDto,
+} from './dto/create-appointment.dto';
 import { AppointmentStatus } from 'src/core/enums/commom.enum';
 import { ExaminationsService } from '../examinations/examinations.service';
+import { DoctorShift } from '../doctors/entities/doctor-shift.entity';
+import dayjs from 'dayjs';
 
 const VALID_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
-  [AppointmentStatus.PENDING]: [AppointmentStatus.CONFIRMED, AppointmentStatus.CANCELLED],
-  [AppointmentStatus.CONFIRMED]: [AppointmentStatus.WAITING_TRIAGE, AppointmentStatus.CANCELLED, AppointmentStatus.NO_SHOW],
-  [AppointmentStatus.WAITING_TRIAGE]: [AppointmentStatus.TRIAGED, AppointmentStatus.CANCELLED],
+  [AppointmentStatus.PENDING]: [
+    AppointmentStatus.CONFIRMED,
+    AppointmentStatus.CANCELLED,
+  ],
+  [AppointmentStatus.CONFIRMED]: [
+    AppointmentStatus.WAITING_TRIAGE,
+    AppointmentStatus.CANCELLED,
+    AppointmentStatus.NO_SHOW,
+  ],
+  [AppointmentStatus.WAITING_TRIAGE]: [
+    AppointmentStatus.TRIAGED,
+    AppointmentStatus.CANCELLED,
+  ],
   [AppointmentStatus.TRIAGED]: [AppointmentStatus.IN_EXAMINATION],
   [AppointmentStatus.IN_EXAMINATION]: [AppointmentStatus.COMPLETED],
   [AppointmentStatus.COMPLETED]: [],
@@ -22,7 +43,9 @@ export class AppointmentsService {
   constructor(
     @InjectRepository(Appointment)
     private readonly appointmentRepo: Repository<Appointment>,
-    private readonly examinationServ:ExaminationsService
+    @InjectRepository(DoctorShift)
+    private readonly shiftRepo: Repository<DoctorShift>,
+    private readonly examinationServ: ExaminationsService,
   ) {}
 
   async findAll(query: AppointmentQueryDto) {
@@ -33,20 +56,55 @@ export class AppointmentsService {
     if (doctorId) where.doctorId = doctorId;
     if (status) where.status = status;
 
-    // Nếu có filter date thì dùng QueryBuilder (DATE() function không hỗ trợ trong find options)
     if (date) {
-      const qb = this.appointmentRepo
-        .createQueryBuilder('appointment')
-        .leftJoinAndSelect('appointment.patient', 'patient')
-        .leftJoinAndSelect('appointment.doctor', 'doctor')
-        .leftJoinAndSelect('doctor.user', 'doctorUser')
-        .andWhere('DATE(appointment.appointmentDate) = :date', { date });
-      if (patientId) qb.andWhere('appointment.patientId = :patientId', { patientId });
-      if (doctorId) qb.andWhere('appointment.doctorId = :doctorId', { doctorId });
-      if (status) qb.andWhere('appointment.status = :status', { status });
-      const total = await qb.getCount();
-      const data = await qb.orderBy('appointment.appointmentDate', 'DESC').skip((+page - 1) * +limit).take(+limit).getMany();
-      return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
+      const startDate = dayjs(date).startOf('day').toDate();
+      const endDate = dayjs(date).endOf('day').toDate();
+      const where: FindOptionsWhere<Appointment> = {
+        appointmentDate: Between(startDate, endDate),
+      };
+
+      if (patientId) {
+        where.patientId = patientId;
+      }
+
+      if (doctorId) {
+        where.doctorId = doctorId;
+      }
+
+      if (status) {
+        where.status = status;
+      }
+
+      const [data, total] = await this.appointmentRepo.findAndCount({
+        where,
+        select:{
+          doctor:{
+            id:true,
+            appointments:true
+          }
+        },
+        relations: {
+          patient: true,
+          doctor: {
+            user: true,
+          },
+        },
+        order: {
+          appointmentDate: 'DESC',
+        },
+        skip: (+page - 1) * +limit,
+        take: +limit,
+      });
+
+      return {
+        data,
+        pagination: {
+          page: +page,
+          limit: +limit,
+          total,
+          totalPages: Math.ceil(total / +limit),
+        },
+      };
     }
 
     const [data, total] = await this.appointmentRepo.findAndCount({
@@ -57,7 +115,15 @@ export class AppointmentsService {
       take: +limit,
     });
 
-    return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
+    return {
+      data,
+      pagination: {
+        page: +page,
+        limit: +limit,
+        total,
+        totalPages: Math.ceil(total / +limit),
+      },
+    };
   }
 
   async findById(id: string) {
@@ -70,7 +136,8 @@ export class AppointmentsService {
         examination: true,
       },
     });
-    if (!appointment) throw new NotFoundException(`Không tìm thấy cuộc hẹn ID: ${id}`);
+    if (!appointment)
+      throw new NotFoundException(`Không tìm thấy cuộc hẹn ID: ${id}`);
     return appointment;
   }
 
@@ -79,41 +146,160 @@ export class AppointmentsService {
   }
 
   async create(dto: CreateAppointmentDto) {
+    const appointmentDate = new Date(dto.appointmentDate);
+    await this.validateSchedule(dto.doctorId, appointmentDate);
     const saved = await this.appointmentRepo.save(
-      this.appointmentRepo.create({ ...dto, appointmentDate: new Date(dto.appointmentDate) }),
+      this.appointmentRepo.create({ ...dto, appointmentDate }),
     );
     return this.findById(saved.id);
   }
 
   async update(id: string, dto: UpdateAppointmentDto) {
     const existing = await this.appointmentRepo.findOne({ where: { id } });
-    if (!existing) throw new NotFoundException(`Không tìm thấy cuộc hẹn ID: ${id}`);
-    if ([AppointmentStatus.COMPLETED, AppointmentStatus.CANCELLED].includes(existing.status)) {
-      throw new BadRequestException('Không thể chỉnh sửa cuộc hẹn đã hoàn thành hoặc đã hủy');
+    if (!existing)
+      throw new NotFoundException(`Không tìm thấy cuộc hẹn ID: ${id}`);
+    if (
+      [AppointmentStatus.COMPLETED, AppointmentStatus.CANCELLED].includes(
+        existing.status,
+      )
+    ) {
+      throw new BadRequestException(
+        'Không thể chỉnh sửa cuộc hẹn đã hoàn thành hoặc đã hủy',
+      );
     }
-    await this.appointmentRepo.update(id, dto as any);
+    const doctorId = dto.doctorId ?? existing.doctorId;
+    const appointmentDate = dto.appointmentDate
+      ? new Date(dto.appointmentDate)
+      : existing.appointmentDate;
+    await this.validateSchedule(doctorId, appointmentDate, id);
+    const updateData = {
+      ...dto,
+      ...(dto.appointmentDate ? { appointmentDate } : {}),
+    };
+    await this.appointmentRepo.update(id, updateData as any);
     return this.findById(id);
   }
 
   async updateStatus(id: string, dto: UpdateAppointmentStatusDto) {
     const existing = await this.appointmentRepo.findOne({ where: { id } });
-    if (!existing) throw new NotFoundException(`Không tìm thấy cuộc hẹn ID: ${id}`);
+    if (!existing)
+      throw new NotFoundException(`Không tìm thấy cuộc hẹn ID: ${id}`);
     const allowed = VALID_TRANSITIONS[existing.status];
     if (!allowed.includes(dto.status)) {
       throw new BadRequestException(
         `Không thể chuyển trạng thái từ "${existing.status}" sang "${dto.status}"`,
       );
     }
-    await this.appointmentRepo.update(id, { status: dto.status, notes: dto.notes ?? existing.notes });
+    await this.appointmentRepo.update(id, {
+      status: dto.status,
+      notes: dto.notes ?? existing.notes,
+    });
     return this.findById(id);
   }
 
   async remove(id: string) {
     const existing = await this.appointmentRepo.findOne({ where: { id } });
-    if (!existing) throw new NotFoundException(`Không tìm thấy cuộc hẹn ID: ${id}`);
+    if (!existing)
+      throw new NotFoundException(`Không tìm thấy cuộc hẹn ID: ${id}`);
     if (existing.status !== AppointmentStatus.PENDING) {
-      throw new BadRequestException('Chỉ có thể xóa cuộc hẹn ở trạng thái PENDING');
+      throw new BadRequestException(
+        'Chỉ có thể xóa cuộc hẹn ở trạng thái PENDING',
+      );
     }
     await this.appointmentRepo.delete(id);
+  }
+
+  private async validateSchedule(
+    doctorId: string,
+    appointmentDate: Date,
+    excludeId?: string,
+  ) {
+    if (!doctorId) {
+      throw new BadRequestException(
+        'Cuộc hẹn phải được phân công cho một bác sĩ',
+      );
+    }
+    if (Number.isNaN(appointmentDate.getTime())) {
+      throw new BadRequestException('appointmentDate không hợp lệ');
+    }
+
+    const { dateKey, minutes } = this.getVnDateAndMinutes(appointmentDate);
+    if (minutes % 30 !== 0) {
+      throw new BadRequestException(
+        'Thời gian khám phải bắt đầu theo mốc 30 phút (ví dụ 08:00 hoặc 08:30)',
+      );
+    }
+    if (minutes + 30 > 24 * 60) {
+      throw new BadRequestException(
+        'Khung giờ khám không được kéo sang ngày kế tiếp',
+      );
+    }
+
+    const startTime = this.toTime(minutes);
+    const endTime = this.toTime(minutes + 30);
+    const shift = await this.shiftRepo
+      .createQueryBuilder('shift')
+      .where('shift.doctor_id = :doctorId', { doctorId })
+      .andWhere('shift.work_date = :dateKey', { dateKey })
+      .andWhere('shift.start_time <= :startTime', { startTime })
+      .andWhere('shift.end_time >= :endTime', { endTime })
+      .getOne();
+    if (!shift) {
+      throw new BadRequestException(
+        'Bác sĩ chưa được phân công ca hoặc thời gian khám nằm ngoài ca làm',
+      );
+    }
+
+    const slotStart = appointmentDate;
+    const slotEnd = new Date(slotStart.getTime() + 30 * 60 * 1000);
+    const conflictQuery = this.appointmentRepo
+      .createQueryBuilder('appointment')
+      .where('appointment.doctor_id = :doctorId', { doctorId })
+      .andWhere('appointment.appointment_date < :slotEnd', { slotEnd })
+      .andWhere(
+        "appointment.appointment_date + interval '30 minutes' > :slotStart",
+        { slotStart },
+      )
+      .andWhere('appointment.status NOT IN (:...blockedStatuses)', {
+        blockedStatuses: [
+          AppointmentStatus.CANCELLED,
+          AppointmentStatus.NO_SHOW,
+        ],
+      });
+    if (excludeId)
+      conflictQuery.andWhere('appointment.id <> :excludeId', { excludeId });
+
+    if (await conflictQuery.getOne()) {
+      throw new BadRequestException(
+        'Bác sĩ đã có lịch khám trùng trong khung giờ này',
+      );
+    }
+  }
+
+  private getVnDateAndMinutes(date: Date) {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(date);
+    const get = (type: string) =>
+      parts.find((part) => part.type === type)?.value ?? '0';
+    const hour = Number(get('hour') === '24' ? '0' : get('hour'));
+    return {
+      dateKey: `${get('year')}-${get('month')}-${get('day')}`,
+      minutes: hour * 60 + Number(get('minute')),
+    };
+  }
+
+  private toTime(minutes: number) {
+    const hour = Math.floor(minutes / 60)
+      .toString()
+      .padStart(2, '0');
+    const minute = (minutes % 60).toString().padStart(2, '0');
+    return `${hour}:${minute}:00`;
   }
 }

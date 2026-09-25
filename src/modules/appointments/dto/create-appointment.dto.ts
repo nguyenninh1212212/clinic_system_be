@@ -7,8 +7,8 @@ export class CreateAppointmentDto {
   @ApiProperty({ example: 'uuid-patient' })
   @IsNotEmpty() @IsUUID() patientId: string;
 
-  @ApiPropertyOptional({ example: 'uuid-doctor' })
-  @IsOptional() @IsUUID() doctorId?: string;
+  @ApiProperty({ example: 'uuid-doctor' })
+  @IsNotEmpty() @IsUUID() doctorId: string;
 
   @ApiProperty({ example: '2026-09-25T08:00:00Z' })
   @IsNotEmpty() @IsString() appointmentDate: string;
