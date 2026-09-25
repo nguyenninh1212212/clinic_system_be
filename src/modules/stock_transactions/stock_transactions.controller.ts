@@ -1,11 +1,10 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Delete, Query } from '@nestjs/common';
 import { StockTransactionsService } from './stock_transactions.service';
 import { CreateStockTransactionDto, StockTransactionQueryDto } from './dto/create-stock_transaction.dto';
-import { UpdateStockTransactionDto } from './dto/update-stock_transaction.dto';
 
 @Controller('stock-transactions')
 export class StockTransactionsController {
-  constructor(private readonly stockTransactionsService: StockTransactionsService) {}
+  constructor(private readonly stockTransactionsService: StockTransactionsService) { }
 
   @Post()
   create(@Body() createStockTransactionDto: CreateStockTransactionDto) {
@@ -18,12 +17,12 @@ export class StockTransactionsController {
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
+  findOne(@Param('id') id: number) {
     return this.stockTransactionsService.findById(id);
   }
 
   @Delete(':id')
-  remove(@Param('id') id: string) {
+  remove(@Param('id') id: number) {
     return this.stockTransactionsService.remove(id);
   }
 }

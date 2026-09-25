@@ -1,6 +1,7 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
+import { CurrentUser } from 'src/core/decorators/current-user.decorator';
 import { Roles } from 'src/core/decorators/roles.decorator';
 import { UserRole } from 'src/core/enums/commom.enum';
 import { JwtGuard } from 'src/core/guards/jwt.guard';
@@ -21,6 +22,15 @@ export class PatientsController {
   async findAll(@Query() query: PatientQueryDto) {
     const result = await this.patientsService.findAll(query);
     return AppResponse.paginated(result, 'Lấy danh sách bệnh nhân thành công');
+  }
+
+  @Get('me')
+  @Roles(UserRole.USER, UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
+  @ApiOperation({ summary: 'Hồ sơ bệnh nhân của tôi' })
+  async findMe(@CurrentUser('id') userId: string) {
+    const data = await this.patientsService.findMe(userId);
+    if (!data) throw new NotFoundException('Chưa có hồ sơ bệnh nhân gắn với tài khoản này');
+    return AppResponse.ok(data, 'Lấy hồ sơ bệnh nhân thành công');
   }
 
   @Get(':id')

@@ -13,8 +13,8 @@ import { StockTransactionType } from 'src/core/enums/commom.enum';
 
 @Entity('stock_transactions')
 export class StockTransaction extends BaseEntity {
-  @PrimaryGeneratedColumn('uuid')
-  id: string;
+  @PrimaryGeneratedColumn('increment')
+  id: number;
 
   @Column({ name: 'inventory_id' })
   inventoryId: string;

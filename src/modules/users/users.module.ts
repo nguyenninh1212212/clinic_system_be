@@ -6,10 +6,13 @@ import { UserProvider } from './entities/user-provider.entity';
 import { User } from './entities/user.entity';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
+import { Patient } from '../patients/entities/patient.entity';
+
 @Module({
-  imports: [TypeOrmModule.forFeature([User, Permission, UserProvider])],
+  imports: [TypeOrmModule.forFeature([User, Permission, UserProvider, Patient])],
   controllers: [UsersController],
   providers: [UsersService, JwtService],
   exports: [UsersService],
 })
 export class UsersModule {}
+

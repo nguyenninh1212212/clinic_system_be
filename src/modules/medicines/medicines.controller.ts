@@ -19,7 +19,7 @@ import { UpdateMedicineDto } from './dto/update-medicine.dto';
 
 @Controller('medicines')
 export class MedicinesController {
-  constructor(private readonly medicinesService: MedicinesService) {}
+  constructor(private readonly medicinesService: MedicinesService) { }
 
   @Post()
   create(@Body() createMedicineDto: CreateMedicineDto) {

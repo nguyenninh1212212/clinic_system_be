@@ -1,9 +1,8 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, LessThanOrEqual, Repository } from 'typeorm';
+import { Between, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import { Inventory } from './entities/inventory.entity';
 import { CreateInventoryDto, InventoryQueryDto, UpdateInventoryDto } from './dto/create-inventory.dto';
-import { StockTransactionType } from 'src/core/enums/commom.enum';
 
 @Injectable()
 export class InventoryService {
@@ -12,34 +11,46 @@ export class InventoryService {
     private readonly inventoryRepo: Repository<Inventory>,
   ) {}
 
-  private baseQuery() {
-    return this.inventoryRepo
-      .createQueryBuilder('inventory')
-      .leftJoinAndSelect('inventory.medicine', 'medicine');
-  }
-
   async findAll(query: InventoryQueryDto) {
     const { page = 1, limit = 10, medicineId, expiringSoon, lowStock } = query;
-    const qb = this.baseQuery();
-    if (medicineId) qb.andWhere('inventory.medicineId = :medicineId', { medicineId });
+
+    // lowStock cần so sánh cross-column (inventory.quantity <= medicine.minStockLevel) -> dùng QB
+    if (lowStock) {
+      const qb = this.inventoryRepo
+        .createQueryBuilder('inventory')
+        .leftJoinAndSelect('inventory.medicine', 'medicine')
+        .andWhere('inventory.quantity <= medicine.minStockLevel');
+      if (medicineId) qb.andWhere('inventory.medicineId = :medicineId', { medicineId });
+      const total = await qb.getCount();
+      const data = await qb.orderBy('inventory.expiryDate', 'ASC').skip((+page - 1) * +limit).take(+limit).getMany();
+      return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
+    }
+
+    const where: Record<string, any> = {};
+    if (medicineId) where.medicineId = medicineId;
     if (expiringSoon) {
+      const now = new Date();
       const future = new Date();
       future.setDate(future.getDate() + 30);
-      qb.andWhere('inventory.expiryDate BETWEEN :now AND :future', { now: new Date(), future });
+      where.expiryDate = Between(now, future);
     }
-    if (lowStock) {
-      qb.andWhere('inventory.quantity <= medicine.minStockLevel');
-    }
-    const total = await qb.getCount();
-    const data = await qb.orderBy('inventory.expiryDate', 'ASC').skip((+page - 1) * +limit).take(+limit).getMany();
+
+    const [data, total] = await this.inventoryRepo.findAndCount({
+      where,
+      relations: { medicine: true },
+      order: { expiryDate: 'ASC' },
+      skip: (+page - 1) * +limit,
+      take: +limit,
+    });
+
     return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
   }
 
   async findById(id: string) {
-    const inventory = await this.baseQuery()
-      .leftJoinAndSelect('inventory.transactions', 'transactions')
-      .where('inventory.id = :id', { id })
-      .getOne();
+    const inventory = await this.inventoryRepo.findOne({
+      where: { id },
+      relations: { medicine: true, transactions: true },
+    });
     if (!inventory) throw new NotFoundException(`Không tìm thấy lô hàng ID: ${id}`);
     return inventory;
   }

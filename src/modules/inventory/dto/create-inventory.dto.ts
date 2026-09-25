@@ -22,7 +22,7 @@ export class CreateInventoryDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) unitCost?: number;
 }
 
-export class UpdateInventoryDto extends PartialType(CreateInventoryDto) {}
+export class UpdateInventoryDto extends PartialType(CreateInventoryDto) { }
 
 export class InventoryQueryDto {
   @ApiPropertyOptional({ default: 1 }) @Type(() => Number) page?: number = 1;

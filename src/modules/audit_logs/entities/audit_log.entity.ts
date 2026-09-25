@@ -1,7 +1,10 @@
+import { BaseEntity } from 'src/modules/base/base.entity';
+import { User } from 'src/modules/users/entities/user.entity';
 import {
   Column,
   CreateDateColumn,
   Entity,
+  ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
@@ -15,21 +18,15 @@ export enum AuditAction {
 }
 
 @Entity('audit_logs')
-export class AuditLog {
+export class AuditLog extends BaseEntity {
   @PrimaryGeneratedColumn('increment')
   id: number;
-
-  @Column({ name: 'user_id', nullable: true })
-  userId: string;
 
   @Column({ type: 'enum', enum: AuditAction })
   action: AuditAction;
 
   @Column({ name: 'entity_name' })
   entityName: string;
-
-  @Column({ name: 'entity_id', nullable: true })
-  entityId: string;
 
   @Column({ type: 'jsonb', name: 'old_value', nullable: true })
   oldValue: Record<string, any>;
@@ -43,6 +40,5 @@ export class AuditLog {
   @Column({ nullable: true, type: 'text' })
   userAgent: string;
 
-  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
-  createdAt: Date;
+
 }

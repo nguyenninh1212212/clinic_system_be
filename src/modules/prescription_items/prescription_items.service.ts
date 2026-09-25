@@ -11,22 +11,19 @@ export class PrescriptionItemsService {
     private readonly itemRepo: Repository<PrescriptionItem>,
   ) {}
 
-  private baseQuery() {
-    return this.itemRepo
-      .createQueryBuilder('item')
-      .leftJoinAndSelect('item.medicine', 'medicine')
-      .leftJoinAndSelect('item.prescription', 'prescription');
-  }
-
   async findByPrescriptionId(prescriptionId: string) {
-    return this.baseQuery()
-      .where('item.prescriptionId = :prescriptionId', { prescriptionId })
-      .orderBy('medicine.name', 'ASC')
-      .getMany();
+    return this.itemRepo.find({
+      where: { prescriptionId },
+      relations: { medicine: true, prescription: true },
+      order: { medicine: { name: 'ASC' } },
+    });
   }
 
   async findById(id: string) {
-    const item = await this.baseQuery().where('item.id = :id', { id }).getOne();
+    const item = await this.itemRepo.findOne({
+      where: { id },
+      relations: { medicine: true, prescription: true },
+    });
     if (!item) throw new NotFoundException(`Không tìm thấy mục đơn thuốc ID: ${id}`);
     return item;
   }

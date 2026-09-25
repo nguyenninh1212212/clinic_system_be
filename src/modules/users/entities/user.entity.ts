@@ -71,4 +71,5 @@ export class User extends BaseEntity {
     cascade: true,
   })
   providers: UserProvider[];
+
 }
