@@ -1,9 +1,18 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ILike, Repository } from 'typeorm';
 import { Doctor } from './entities/doctor.entity';
 import { DoctorShift } from './entities/doctor-shift.entity';
-import { CreateDoctorDto, DoctorQueryDto, UpdateDoctorDto } from './dto/create-doctor.dto';
+import {
+  CreateDoctorDto,
+  DoctorQueryDto,
+  UpdateDoctorDto,
+} from './dto/create-doctor.dto';
 import { CreateDoctorShiftDto } from './dto/doctor-shift.dto';
 
 @Injectable()
@@ -28,11 +37,24 @@ export class DoctorsService {
           '(LOWER(user.fullName) LIKE :s OR LOWER(doctor.licenseNumber) LIKE :s)',
           { s: `%${search.toLowerCase()}%` },
         );
-      if (specialtyId) qb.andWhere('doctor.specialtyId = :specialtyId', { specialtyId });
+      if (specialtyId)
+        qb.andWhere('doctor.specialtyId = :specialtyId', { specialtyId });
       if (degree) qb.andWhere('doctor.degree = :degree', { degree });
       const total = await qb.getCount();
-      const data = await qb.orderBy('user.fullName', 'ASC').skip((+page - 1) * +limit).take(+limit).getMany();
-      return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
+      const data = await qb
+        .orderBy('user.fullName', 'ASC')
+        .skip((+page - 1) * +limit)
+        .take(+limit)
+        .getMany();
+      return {
+        data,
+        pagination: {
+          page: +page,
+          limit: +limit,
+          total,
+          totalPages: Math.ceil(total / +limit),
+        },
+      };
     }
 
     const where: Record<string, any> = {};
@@ -47,7 +69,15 @@ export class DoctorsService {
       take: +limit,
     });
 
-    return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
+    return {
+      data,
+      pagination: {
+        page: +page,
+        limit: +limit,
+        total,
+        totalPages: Math.ceil(total / +limit),
+      },
+    };
   }
 
   async findById(id: string) {
@@ -67,30 +97,50 @@ export class DoctorsService {
   }
 
   async create(dto: CreateDoctorDto) {
-    const existingUser = await this.doctorRepo.findOne({ where: { userId: dto.userId } });
-    if (existingUser) throw new ConflictException('Người dùng này đã được đăng ký là bác sĩ');
-    const dupLicense = await this.doctorRepo.findOne({ where: { licenseNumber: dto.licenseNumber } });
-    if (dupLicense) throw new ConflictException(`Số chứng chỉ hành nghề "${dto.licenseNumber}" đã tồn tại`);
+    const existingUser = await this.doctorRepo.findOne({
+      where: { userId: dto.userId },
+    });
+    if (existingUser)
+      throw new ConflictException('Người dùng này đã được đăng ký là bác sĩ');
+    const dupLicense = await this.doctorRepo.findOne({
+      where: { licenseNumber: dto.licenseNumber },
+    });
+    if (dupLicense)
+      throw new ConflictException(
+        `Số chứng chỉ hành nghề "${dto.licenseNumber}" đã tồn tại`,
+      );
     const saved = await this.doctorRepo.save(this.doctorRepo.create(dto));
     return this.findById(saved.id);
   }
 
   async update(id: string, dto: UpdateDoctorDto) {
     const existing = await this.doctorRepo.findOne({ where: { id } });
-    if (!existing) throw new NotFoundException(`Không tìm thấy bác sĩ ID: ${id}`);
+    if (!existing)
+      throw new NotFoundException(`Không tìm thấy bác sĩ ID: ${id}`);
     if (dto.licenseNumber && dto.licenseNumber !== existing.licenseNumber) {
-      const dup = await this.doctorRepo.findOne({ where: { licenseNumber: dto.licenseNumber } });
-      if (dup) throw new ConflictException(`Số chứng chỉ hành nghề "${dto.licenseNumber}" đã tồn tại`);
+      const dup = await this.doctorRepo.findOne({
+        where: { licenseNumber: dto.licenseNumber },
+      });
+      if (dup)
+        throw new ConflictException(
+          `Số chứng chỉ hành nghề "${dto.licenseNumber}" đã tồn tại`,
+        );
     }
     await this.doctorRepo.update(id, dto as any);
     return this.findById(id);
   }
 
   async remove(id: string) {
-    const existing = await this.doctorRepo.findOne({ where: { id }, relations: { appointments: true } });
-    if (!existing) throw new NotFoundException(`Không tìm thấy bác sĩ ID: ${id}`);
+    const existing = await this.doctorRepo.findOne({
+      where: { id },
+      relations: { appointments: true },
+    });
+    if (!existing)
+      throw new NotFoundException(`Không tìm thấy bác sĩ ID: ${id}`);
     if (existing.appointments?.length) {
-      throw new BadRequestException(`Không thể xóa bác sĩ đang có ${existing.appointments.length} cuộc hẹn`);
+      throw new BadRequestException(
+        `Không thể xóa bác sĩ đang có ${existing.appointments.length} cuộc hẹn`,
+      );
     }
     await this.doctorRepo.delete(id);
   }
@@ -98,18 +148,28 @@ export class DoctorsService {
   async createShift(doctorId: string, dto: CreateDoctorShiftDto) {
     await this.findById(doctorId);
     if (dto.startTime >= dto.endTime) {
-      throw new BadRequestException('Giờ bắt đầu ca phải trước giờ kết thúc ca');
+      throw new BadRequestException(
+        'Giờ bắt đầu ca phải trước giờ kết thúc ca',
+      );
     }
 
     const overlappingShift = await this.shiftRepo
       .createQueryBuilder('shift')
       .where('shift.doctor_id = :doctorId', { doctorId })
-      .andWhere('shift.work_date = :workDate', { workDate: dto.workDate })
-      .andWhere('shift.start_time < :endTime', { endTime: dto.endTime })
-      .andWhere('shift.end_time > :startTime', { startTime: dto.startTime })
+      .andWhere('shift.work_date = :workDate', {
+        workDate: dto.workDate,
+      })
+      .andWhere('shift.start_time < :endTime', {
+        endTime: dto.endTime,
+      })
+      .andWhere('shift.end_time > :startTime', {
+        startTime: dto.startTime,
+      })
       .getOne();
     if (overlappingShift) {
-      throw new BadRequestException('Ca làm bị trùng với ca đã phân công cho bác sĩ');
+      throw new BadRequestException(
+        'Ca làm bị trùng với ca đã phân công cho bác sĩ',
+      );
     }
 
     return this.shiftRepo.save(this.shiftRepo.create({ doctorId, ...dto }));
@@ -119,12 +179,16 @@ export class DoctorsService {
     await this.findById(doctorId);
     const where: { doctorId: string; workDate?: string } = { doctorId };
     if (date) where.workDate = date;
-    return this.shiftRepo.find({ where, order: { workDate: 'ASC', startTime: 'ASC' } });
+    return this.shiftRepo.find({
+      where,
+      order: { workDate: 'ASC', startTime: 'ASC' },
+    });
   }
 
   async removeShift(shiftId: string) {
     const shift = await this.shiftRepo.findOne({ where: { id: shiftId } });
-    if (!shift) throw new NotFoundException(`Không tìm thấy ca làm ID: ${shiftId}`);
+    if (!shift)
+      throw new NotFoundException(`Không tìm thấy ca làm ID: ${shiftId}`);
     await this.shiftRepo.delete(shiftId);
   }
 }

@@ -72,7 +72,7 @@ export class AuthService {
       }
 
       return this.issueUserSession(user, ipAddress, userAgent);
-    } catch (error) {
+    } catch (error :any) {
       if (
         error instanceof NotFoundException ||
         error instanceof UnauthorizedException ||
@@ -385,7 +385,7 @@ export class AuthService {
       return {
         accessToken: newToken.access_token,
       };
-    } catch (error) {
+    } catch (error:any) {
       if (error instanceof NotFoundException || error instanceof UnauthorizedException) {
         throw error;
       }

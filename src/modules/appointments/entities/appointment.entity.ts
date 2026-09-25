@@ -14,8 +14,6 @@ import { TriageResult } from '../../triage_results/entities/triage_result.entity
 import { Examination } from '../../examinations/entities/examination.entity';
 import { AppointmentStatus } from 'src/core/enums/commom.enum';
 
-
-
 @Entity('appointments')
 export class Appointment extends BaseEntity {
   @PrimaryGeneratedColumn('uuid')

@@ -48,98 +48,140 @@ export class AppointmentsService {
     private readonly examinationServ: ExaminationsService,
   ) {}
 
-  async findAll(query: AppointmentQueryDto) {
-    const { page = 1, limit = 10, patientId, doctorId, status, date } = query;
+ async findAll(query: AppointmentQueryDto) {
+  const { page = 1, limit = 10, patientId, doctorId, status, date } = query;
 
-    const where: Record<string, any> = {};
-    if (patientId) where.patientId = patientId;
-    if (doctorId) where.doctorId = doctorId;
-    if (status) where.status = status;
+  const where: FindOptionsWhere<Appointment> = {};
 
-    if (date) {
-      const startDate = dayjs(date).startOf('day').toDate();
-      const endDate = dayjs(date).endOf('day').toDate();
-      const where: FindOptionsWhere<Appointment> = {
-        appointmentDate: Between(startDate, endDate),
-      };
+  if (patientId) where.patientId = patientId;
+  if (doctorId) where.doctorId = doctorId;
+  if (status) where.status = status;
 
-      if (patientId) {
-        where.patientId = patientId;
-      }
-
-      if (doctorId) {
-        where.doctorId = doctorId;
-      }
-
-      if (status) {
-        where.status = status;
-      }
-
-      const [data, total] = await this.appointmentRepo.findAndCount({
-        where,
-        select:{
-          doctor:{
-            id:true,
-            appointments:true
-          }
-        },
-        relations: {
-          patient: true,
-          doctor: {
-            user: true,
-          },
-        },
-        order: {
-          appointmentDate: 'DESC',
-        },
-        skip: (+page - 1) * +limit,
-        take: +limit,
-      });
-
-      return {
-        data,
-        pagination: {
-          page: +page,
-          limit: +limit,
-          total,
-          totalPages: Math.ceil(total / +limit),
-        },
-      };
-    }
-
-    const [data, total] = await this.appointmentRepo.findAndCount({
-      where,
-      relations: { patient: true, doctor: { user: true } },
-      order: { appointmentDate: 'DESC' },
-      skip: (+page - 1) * +limit,
-      take: +limit,
-    });
-
-    return {
-      data,
-      pagination: {
-        page: +page,
-        limit: +limit,
-        total,
-        totalPages: Math.ceil(total / +limit),
-      },
-    };
+  if (date) {
+    where.appointmentDate = Between(
+      dayjs(date).startOf('day').toDate(),
+      dayjs(date).endOf('day').toDate(),
+    );
   }
 
-  async findById(id: string) {
-    const appointment = await this.appointmentRepo.findOne({
-      where: { id },
-      relations: {
-        patient: true,
-        doctor: { user: true },
-        triageResult: true,
-        examination: true,
+  const [data, total] = await this.appointmentRepo.findAndCount({
+    where,
+
+    select: {
+      id: true,
+      patientId: true,
+      doctorId: true,
+      appointmentDate: true,
+      status: true,
+      notes: true,
+      queueNumber: true,
+
+      patient: {
+        id: true,
+        fullName: true,
+        dateOfBirth: true,
+        gender: true,
+        phone: true,
       },
-    });
-    if (!appointment)
-      throw new NotFoundException(`Không tìm thấy cuộc hẹn ID: ${id}`);
-    return appointment;
+
+      doctor: {
+        id: true,
+        licenseNumber: true,
+        degree: true,
+        yearsOfExperience: true,
+
+        user: {
+          id: true,
+          fullName: true,
+          avatar: true,
+        },
+      },
+    },
+
+    relations: {
+      patient: true,
+      doctor: {
+        user: true,
+      },
+    },
+
+    order: {
+      appointmentDate: 'DESC',
+    },
+
+    skip: (+page - 1) * +limit,
+    take: +limit,
+  });
+
+  return {
+    data,
+    pagination: {
+      page: +page,
+      limit: +limit,
+      total,
+      totalPages: Math.ceil(total / +limit),
+    },
+  };
+}
+
+async findById(id: string) {
+  const appointment = await this.appointmentRepo.findOne({
+    where: { id },
+
+    select: {
+      id: true,
+      patientId: true,
+      doctorId: true,
+      appointmentDate: true,
+      status: true,
+      notes: true,
+      queueNumber: true,
+
+      patient: {
+        id: true,
+        fullName: true,
+        dateOfBirth: true,
+        gender: true,
+        phone: true,
+        address: true,
+        email: true,
+      },
+
+      doctor: {
+        id: true,
+        licenseNumber: true,
+        degree: true,
+        yearsOfExperience: true,
+
+        user: {
+          id: true,
+          fullName: true,
+          avatar: true,
+        },
+      },
+
+      triageResult: true,
+      examination: true,
+    },
+
+    relations: {
+      patient: true,
+      doctor: {
+        user: true,
+      },
+      triageResult: true,
+      examination: true,
+    },
+  });
+
+  if (!appointment) {
+    throw new NotFoundException(
+      `Không tìm thấy cuộc hẹn ID: ${id}`,
+    );
   }
+
+  return appointment;
+}
 
   async findExamination(id: string) {
     return await this.examinationServ.findByAppointmentId(id);

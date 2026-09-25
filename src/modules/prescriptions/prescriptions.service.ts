@@ -15,48 +15,84 @@ export class PrescriptionsService {
     private readonly notificationGateway: NotificationGatewayService,
   ) { }
 
-  async findAll(page = 1, limit = 10) {
-    const [data, total] = await this.prescriptionRepo.findAndCount({
-      relations: {
-        examination: { appointment: { patient: true } },
-        items: { medicine: true },
+async findAll(page = 1, limit = 10) {
+  const pageNumber = Number(page);
+  const limitNumber = Number(limit);
+
+  const [data, total] = await this.prescriptionRepo.findAndCount({
+    relations: {
+      examination: {
+        appointment: {
+          patient: true,
+        },
       },
-      order: { issuedAt: 'DESC' },
-      skip: (+page - 1) * +limit,
-      take: +limit,
-    });
-
-    return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
-  }
-
-  async findItem(id:string) {
-    const data = await this.prescriptionItemServ.findByPrescriptionId(id);
-    return data
-  }
-
-  async findById(id: string) {
-    const prescription = await this.prescriptionRepo.findOne({
-      where: { id },
-      relations: {
-        examination: { appointment: { patient: true } },
-        items: { medicine: true },
+      items: {
+        medicine: true,
       },
-    });
-    if (!prescription) throw new NotFoundException(`Không tìm thấy đơn thuốc ID: ${id}`);
-    return prescription;
-  }
+    },
 
-  async findByExaminationId(examinationId: string) {
-    return this.prescriptionRepo.findOne({
-      where: { examinationId },
-      relations: {
-        examination: { appointment: { patient: true } },
-        items: { medicine: true },
+    select: {
+      id: true,
+      examinationId: true,
+      notes: true,
+      issuedAt: true,
+      validUntil: true,
+      pharmacyStatus: true,
+
+      examination: {
+        doctorId: true,
+        diagnosis: true,
+        icd10Code: true,
+        examinedAt: true,
+
+        appointment: {
+          patient: {
+            id: true,
+            fullName: true,
+            dateOfBirth: true,
+            gender: true,
+            phone: true,
+          },
+        },
       },
-    });
-  }
 
-  async create(dto: CreatePrescriptionDto) {
+      items: {
+        id: true,
+        medicineId: true,
+        quantity: true,
+        dosage: true,
+        frequency: true,
+        duration: true,
+        note: true,
+
+        medicine: {
+          id: true,
+          name: true,
+          genericName: true,
+          unit: true,
+        },
+      },
+    },
+
+    order: {
+      issuedAt: 'DESC',
+    },
+
+    skip: (pageNumber - 1) * limitNumber,
+    take: limitNumber,
+  });
+
+  return {
+    data,
+    pagination: {
+      page: pageNumber,
+      limit: limitNumber,
+      total,
+      totalPages: Math.ceil(total / limitNumber),
+    },
+  };
+}
+    async create(dto: CreatePrescriptionDto) {
     const saved = await this.prescriptionRepo.save(
       this.prescriptionRepo.create({
         ...dto,
@@ -72,6 +108,91 @@ export class PrescriptionsService {
     });
     return prescription;
   }
+
+  async findItem(id:string) {
+    const data = await this.prescriptionItemServ.findByPrescriptionId(id);
+    return data
+  }
+
+async findById(id: string) {
+  const prescription = await this.prescriptionRepo.findOne({
+    where: { id },
+
+    relations: {
+      examination: {
+        appointment: {
+          patient: true,
+        },
+      },
+      items: {
+        medicine: true,
+      },
+    },
+
+    select: {
+      id: true,
+      examinationId: true,
+      notes: true,
+      issuedAt: true,
+      validUntil: true,
+      pharmacyStatus: true,
+
+      examination: {
+        doctorId: true,
+        diagnosis: true,
+        icd10Code: true,
+        examinedAt: true,
+
+        appointment: {
+          patient: {
+            id: true,
+            fullName: true,
+            dateOfBirth: true,
+            gender: true,
+            phone: true,
+          },
+        },
+      },
+
+      items: {
+        id: true,
+        medicineId: true,
+        quantity: true,
+        dosage: true,
+        frequency: true,
+        duration: true,
+        note: true,
+
+        medicine: {
+          id: true,
+          name: true,
+          genericName: true,
+          unit: true,
+        },
+      },
+    },
+  });
+
+  if (!prescription) {
+    throw new NotFoundException(
+      `Không tìm thấy đơn thuốc ID: ${id}`,
+    );
+  }
+
+  return prescription;
+}
+
+  async findByExaminationId(examinationId: string) {
+    return this.prescriptionRepo.findOne({
+      where: { examinationId },
+      relations: {
+        examination: { appointment: { patient: true } },
+        items: { medicine: true },
+      },
+    });
+  }
+
+
 
   async update(id: string, dto: UpdatePrescriptionDto) {
     const existing = await this.prescriptionRepo.findOne({ where: { id } });
