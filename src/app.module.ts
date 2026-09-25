@@ -26,6 +26,7 @@ import { InventoryModule } from './modules/inventory/inventory.module';
 import { StockTransactionsModule } from './modules/stock_transactions/stock_transactions.module';
 import { AuditLogsModule } from './modules/audit_logs/audit_logs.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
+import { InvoicesModule } from './modules/invoices/invoices.module';
 
 const logger = new Logger('Database');
 
@@ -42,6 +43,7 @@ const logger = new Logger('Database');
     PositionsModule,
     PermissionModule,
     NotificationsModule,
+    InvoicesModule,
     // Clinic
     PatientsModule,
     SpecialtiesModule,
@@ -55,6 +57,7 @@ const logger = new Logger('Database');
     InventoryModule,
     StockTransactionsModule,
     AuditLogsModule,
+    InvoicesModule,
 
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],

@@ -22,67 +22,76 @@ export class MedicinesService {
     private readonly medicineRepo: Repository<Medicine>,
   ) { }
 
-  async findAll(query: MedicineQueryDto) {
-    const {
-      page = 1,
-      limit = 10,
-      search,
-      category,
-    } = query;
+ async findAll(query: MedicineQueryDto) {
+  const {
+    page = 1,
+    limit = 10,
+    search,
+    category,
+  } = query;
 
-    const pageNumber = +page;
-    const limitNumber = +limit;
+  const pageNumber = +page;
+  const limitNumber = +limit;
 
-    const where: FindOptionsWhere<Medicine>[] = [];
+  const qb = this.medicineRepo
+    .createQueryBuilder('medicine')
+    .leftJoin('medicine.inventories', 'inventory');
 
-    if (search) {
-      where.push(
-        {
-          name: ILike(`%${search}%`),
-        },
-        {
-          genericName: ILike(`%${search}%`),
-        },
-        {
-          manufacturer: ILike(`%${search}%`),
-        },
-      );
-    }
-
-    if (category) {
-      if (where.length) {
-        where.forEach((item) => {
-          item.category = category;
-        });
-      } else {
-        where.push({
-          category,
-        });
-      }
-    }
-
-    const [data, total] = await this.medicineRepo.findAndCount({
-      where: where.length ? where : undefined,
-      relations: {
-        inventories: true,
+  if (search) {
+    qb.andWhere(
+      `(
+        medicine.name ILIKE :search
+        OR medicine.genericName ILIKE :search
+        OR medicine.manufacturer ILIKE :search
+      )`,
+      {
+        search: `%${search}%`,
       },
-      order: {
-        name: 'ASC',
-      },
-      skip: (pageNumber - 1) * limitNumber,
-      take: limitNumber,
-    });
-
-    return {
-      data,
-      pagination: {
-        page: pageNumber,
-        limit: limitNumber,
-        total,
-        totalPages: Math.ceil(total / limitNumber),
-      },
-    };
+    );
   }
+
+  if (category) {
+    qb.andWhere('medicine.category = :category', {
+      category,
+    });
+  }
+
+const result = await qb
+  .select([
+    'medicine.id AS id',
+    'medicine.name AS name',
+    'medicine.genericName AS genericName',
+    'medicine.unit AS unit',
+    'medicine.category AS category',
+    'medicine.description AS description',
+    'medicine.minStockLevel AS minStockLevel',
+    'medicine.manufacturer AS manufacturer',
+    'medicine.registrationNumber AS registrationNumber',
+    'medicine.isActive AS isActive',
+    'medicine.createdAt AS createdAt',
+    'medicine.updatedAt AS updatedAt',
+    'medicine.createdBy AS createdBy',
+    'medicine.updatedBy AS updatedBy',
+  ])
+  .addSelect('COUNT(inventory.id)', 'totalStock')
+  .groupBy('medicine.id')
+  .orderBy('medicine.name', 'ASC')
+  .skip((pageNumber - 1) * limitNumber)
+  .take(limitNumber)
+  .getRawMany();
+
+  const total = Number(result[0]?.total ?? 0);
+
+  return {
+    data: result,
+    pagination: {
+      page: pageNumber,
+      limit: limitNumber,
+      total,
+      totalPages: Math.ceil(total / limitNumber),
+    },
+  };
+}
   async findById(id: string) {
     const medicine = await this.medicineRepo.findOne({
       where: { id },
@@ -135,8 +144,8 @@ export class MedicinesService {
   }
 
   async importFromExcel(buffer: Buffer, fileName: string) {
-    if (!/\.xlsx?$/i.test(fileName)) {
-      throw new BadRequestException('Chỉ hỗ trợ file Excel có định dạng .xls hoặc .xlsx');
+    if (!/\.xlsx$/i.test(fileName)) {
+      throw new BadRequestException('Chỉ hỗ trợ file Excel có định dạng .xlsx');
     }
 
     const workbook = new Workbook();
@@ -249,7 +258,7 @@ export class MedicinesService {
   private parseExcelMedicine(row: Row, headers: Map<string, number>, rowNumber: number): CreateMedicineDto {
     const value = (header: string) => {
       const column = headers.get(header);
-      return column ? this.normalizeExcelText(row.getCell(column).value) : '';
+      return column ? this.readExcelCellValue(row.getCell(column).value) : '';
     };
     const name = value('name');
     const unit = value('unit');
@@ -296,6 +305,18 @@ export class MedicinesService {
       .replace(/Đ/g, 'D')
       .replace(/[\s_-]+/g, '')
       .toLowerCase();
+  }
+
+  private readExcelCellValue(value: unknown): string {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'object' && value !== null && 'result' in value) {
+      return String(value.result).trim();
+    }
+    if (typeof value === 'object' && value !== null && 'richText' in value) {
+      const richText = (value as { richText: Array<{ text: string }> }).richText;
+      return richText.map(({ text }) => text).join('').trim();
+    }
+    return String(value).trim();
   }
 
   private isEmptyExcelRow(row: Row): boolean {

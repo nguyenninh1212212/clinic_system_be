@@ -16,6 +16,8 @@ import { Medicine } from 'src/modules/medicines/entities/medicine.entity';
 import { Inventory } from 'src/modules/inventory/entities/inventory.entity';
 import { StockTransaction } from 'src/modules/stock_transactions/entities/stock_transaction.entity';
 import { AuditLog } from 'src/modules/audit_logs/entities/audit_log.entity';
+import { Invoice } from 'src/modules/invoices/entities/invoice.entity';
+import { InvoiceItem } from 'src/modules/invoices/entities/invoice-item.entity';
 
 export const DATABASE_ENTITIES = [
   User,
@@ -34,4 +36,6 @@ export const DATABASE_ENTITIES = [
   Inventory,
   StockTransaction,
   AuditLog,
+  Invoice,
+  InvoiceItem,
 ];

@@ -111,3 +111,8 @@ export enum ResourceType {
   PRODUCTION = 'PRODUCTION',
   DOCUMENT = 'DOCUMENT',
 }
+
+export enum InvoiceItemType {
+  MEDICINE = 'MEDICINE',
+  COST = 'COST',
+}
