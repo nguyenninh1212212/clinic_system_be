@@ -26,6 +26,8 @@ import { JwtGuard } from 'src/core/guards/jwt.guard';
 import { RolesGuard } from 'src/core/guards/roles.guard';
 import { GrantAccessDto, MyPatientsQueryDto, UpdateAccessDto } from './dto/user-patient-access.dto';
 import { UserPatientAccessService } from './user-patient-access.service';
+import { EventPattern, Payload, Ctx, RmqContext } from '@nestjs/microservices';
+import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
 
 @ApiTags('User Patient Access')
 @ApiBearerAuth()
@@ -127,4 +129,28 @@ export class UserPatientAccessController {
     await this.accessService.revokeAccess(id, userId, role);
     return AppResponse.message('Thu hồi quyền truy cập thành công');
   }
+
+    @EventPattern(RABBITMQ_PATTERNS.ACCOUNT.LINK_ACCOUNT)
+  async handlePostAttendance(
+    @Payload()
+    payload: {
+      patientId: string;
+      userId: string;
+    },
+    @Ctx() context: RmqContext,
+  ) {
+    const channel = context.getChannelRef();
+    const message = context.getMessage();
+    try {
+      await this.accessService.createSelfAccessAfterLink(
+        payload.patientId,
+        payload.userId,
+      );
+      channel.ack(message);
+    } catch (e) {
+      channel.nack(message, false, true);
+      throw e;
+    }
+  }
+
 }

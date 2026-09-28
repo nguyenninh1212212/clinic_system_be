@@ -1,35 +1,69 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  NotFoundException,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
+} from '@nestjs/swagger';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 import { CurrentUser } from 'src/core/decorators/current-user.decorator';
 import { Roles } from 'src/core/decorators/roles.decorator';
 import { UserRole } from 'src/core/enums/commom.enum';
 import { JwtGuard } from 'src/core/guards/jwt.guard';
 import { RolesGuard } from 'src/core/guards/roles.guard';
-import { CreatePatientDto, PatientQueryDto, UpdatePatientDto } from './dto/create-patient.dto';
+import {
+  CreatePatientDto,
+  PatientQueryDto,
+  UpdatePatientDto,
+} from './dto/create-patient.dto';
 import { PatientsService } from './patients.service';
+import { EventPattern, Payload, Ctx, RmqContext } from '@nestjs/microservices';
+import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
 
 @ApiTags('Patients')
 @ApiBearerAuth()
 @UseGuards(JwtGuard, RolesGuard)
 @Controller('patients')
 export class PatientsController {
-  constructor(private readonly patientsService: PatientsService) { }
+  constructor(private readonly patientsService: PatientsService) {}
 
   @Get()
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
   @ApiOperation({ summary: 'Danh sách bệnh nhân' })
   async findAll(@Query() query: PatientQueryDto) {
     const result = await this.patientsService.findAll(query);
-    return result
+    return result;
   }
 
   @Get('me')
-  @Roles(UserRole.USER, UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
+  @Roles(
+    UserRole.USER,
+    UserRole.ADMIN,
+    UserRole.SUPER_ADMIN,
+    UserRole.STAFF,
+    UserRole.MANAGER,
+  )
   @ApiOperation({ summary: 'Hồ sơ bệnh nhân của tôi' })
   async findMe(@CurrentUser('id') userId: string) {
     const data = await this.patientsService.findMe(userId);
-    if (!data) throw new NotFoundException('Chưa có hồ sơ bệnh nhân gắn với tài khoản này');
+    if (!data)
+      throw new NotFoundException(
+        'Chưa có hồ sơ bệnh nhân gắn với tài khoản này',
+      );
     return AppResponse.ok(data, 'Lấy hồ sơ bệnh nhân thành công');
   }
 
@@ -54,7 +88,10 @@ export class PatientsController {
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF)
   @ApiParam({ name: 'id' })
   @ApiOperation({ summary: 'Cập nhật thông tin bệnh nhân' })
-  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePatientDto) {
+  async update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdatePatientDto,
+  ) {
     const data = await this.patientsService.update(id, dto);
     return AppResponse.ok(data, 'Cập nhật bệnh nhân thành công');
   }
@@ -66,5 +103,28 @@ export class PatientsController {
   async remove(@Param('id') id: string) {
     await this.patientsService.remove(id);
     return AppResponse.message('Xóa bệnh nhân thành công');
+  }
+
+  @EventPattern(RABBITMQ_PATTERNS.ACCOUNT.LINK_ACCOUNT_PATIENT)
+  async handlePostAttendance(
+    @Payload()
+    payload: {
+      patientId: string;
+      userId: string;
+    },
+    @Ctx() context: RmqContext,
+  ) {
+    const channel = context.getChannelRef();
+    const message = context.getMessage();
+    try {
+      await this.patientsService.linkUserToPatient(
+        payload.patientId,
+        payload.userId,
+      );
+      channel.ack(message);
+    } catch (e) {
+      channel.nack(message, false, true);
+      throw e;
+    }
   }
 }

@@ -218,7 +218,7 @@ export class UserPatientAccessService {
       where: { createdBy, patientId, relationship: PatientRelationship.SELF },
     });
     if (existing) return;
-
+    
     await this.accessRepo.save(
       this.accessRepo.create({
         createdBy,

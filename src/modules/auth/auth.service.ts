@@ -108,10 +108,6 @@ export class AuthService {
     return this.issueUserSession(user, ipAddress, userAgent);
   }
 
-  /**
-   * Login or Register via Google
-   * Unifies user identity if email matches an existing account
-   */
   async loginWithGoogle(
     token: string,
     { ipAddress, deviceInfo, userAgent }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
@@ -135,10 +131,6 @@ export class AuthService {
     return this.issueUserSession(user, ipAddress, userAgent);
   }
 
-  /**
-   * Login or Register via Facebook
-   * Unifies user identity if email matches an existing account
-   */
   async loginWithFacebook(
     accessToken: string,
     { ipAddress, deviceInfo, userAgent }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },

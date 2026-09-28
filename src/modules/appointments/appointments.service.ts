@@ -75,7 +75,6 @@ export class AppointmentsService {
       status: true,
       notes: true,
       queueNumber: true,
-
       patient: {
         id: true,
         fullName: true,
@@ -83,13 +82,11 @@ export class AppointmentsService {
         gender: true,
         phone: true,
       },
-
       doctor: {
         id: true,
         licenseNumber: true,
         degree: true,
         yearsOfExperience: true,
-
         user: {
           id: true,
           fullName: true,
@@ -97,7 +94,6 @@ export class AppointmentsService {
         },
       },
     },
-
     relations: {
       patient: true,
       doctor: {
@@ -190,18 +186,12 @@ async findById(id: string) {
   async create(dto: CreateAppointmentDto, bookedByUserId?: string) {
     const appointmentDate = new Date(dto.appointmentDate);
     await this.validateSchedule(dto.doctorId, appointmentDate);
-
-    // Xác định loại booking:
-    // - Nếu không có bookedByUserId → walk-in tại quầy
-    // - Nếu bookedByUserId === patient.userId → tự đặt cho bản thân
-    // - Còn lại → đặt hộ cho người thân
     let bookingType: BookingType = BookingType.RECEPTION_WALK_IN;
     if (bookedByUserId) {
       bookingType =
         dto.bookedByUserId === undefined
           ? BookingType.PROXY_FAMILY
           : BookingType.SELF;
-      // Sẽ được xác định chính xác hơn ở tầng controller/service caller
       bookingType = dto.bookingType ?? BookingType.PROXY_FAMILY;
     }
 
@@ -216,10 +206,6 @@ async findById(id: string) {
     return this.findById(saved.id);
   }
 
-  /**
-   * Lấy danh sách lịch hẹn mà một User đã đặt hộ cho người khác.
-   * Dùng cho màn hình "Lịch hẹn tôi đã đặt hộ".
-   */
   async findByBookerUserId(bookedByUserId: string, query: AppointmentQueryDto) {
     const { page = 1, limit = 10, status } = query;
     const where: FindOptionsWhere<Appointment> = { bookedByUserId };

@@ -223,20 +223,11 @@ export class PatientsService {
 
     return null;
   }
-
-  /**
-   * Gắn user_id vào hồ sơ bệnh nhân sau khi xác minh thành công.
-   * Chỉ gán nếu hồ sơ chưa có userId (tránh ghi đè).
-   */
   async linkUserToPatient(patientId: string, userId: string): Promise<void> {
     await this.patientRepo.update(patientId, { userId });
     await this.cache.invalidateNamespace(NS);
   }
 
-  /**
-   * Backward-compatible: tìm bằng phone và gắn userId nếu chưa có.
-   * @deprecated Dùng findMatchingPatientForUser() thay thế.
-   */
   async linkUserToPatientByPhone(userId: string, phone: string): Promise<void> {
     const patient = await this.patientRepo.findOne({
       where: { phone },
@@ -247,14 +238,6 @@ export class PatientsService {
       await this.cache.invalidateNamespace(NS);
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Helpers
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Sinh mã bệnh nhân nội bộ: BN-YYYY-XXXXXX (tăng dần).
-   */
   async generatePatientCode(): Promise<string> {
     const year = new Date().getFullYear();
     const prefix = `BN-${year}-`;

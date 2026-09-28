@@ -9,7 +9,12 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
+} from '@nestjs/swagger';
 import { AppointmentsService } from './appointments.service';
 import {
   AppointmentQueryDto,
@@ -23,20 +28,20 @@ import { RolesGuard } from 'src/core/guards/roles.guard';
 import { CurrentUser } from 'src/core/decorators/current-user.decorator';
 import { Roles } from 'src/core/decorators/roles.decorator';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
+import { EventPattern, Payload, Ctx, RmqContext } from '@nestjs/microservices';
+import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
+import { RabbitMQService } from 'src/core/rabbitmq/rabbitmq.service';
 
 @ApiTags('Appointments')
 @ApiBearerAuth()
 @UseGuards(JwtGuard, RolesGuard)
 @Controller('appointments')
 export class AppointmentsController {
-  constructor(private readonly appointmentsService: AppointmentsService) { }
+  constructor(
+    private readonly appointmentsService: AppointmentsService,
+    private readonly rabbitMQService: RabbitMQService,
+  ) {}
 
-  /**
-   * Tạo lịch hẹn.
-   * - bookedByUserId được inject tự động từ JWT token
-   * - bookingType tự động xác định: SELF nếu patientId khớp hồ sơ chính chủ,
-   *   PROXY_FAMILY nếu đặt cho người khác, RECEPTION_WALK_IN nếu STAFF tạo tại quầy
-   */
   @Post()
   @Roles(
     UserRole.USER,
@@ -51,8 +56,6 @@ export class AppointmentsController {
     @CurrentUser('id') currentUserId: string,
     @CurrentUser('role') currentUserRole: UserRole,
   ) {
-    // Lễ tân/bác sĩ tạo tại quầy → bookingType = RECEPTION_WALK_IN
-    // Người dùng thường đặt qua app → inject bookedByUserId từ JWT
     const isStaff = [
       UserRole.STAFF,
       UserRole.ADMIN,
@@ -62,13 +65,45 @@ export class AppointmentsController {
 
     const bookingType = isStaff
       ? (createAppointmentDto.bookingType ?? BookingType.RECEPTION_WALK_IN)
-      : BookingType.PROXY_FAMILY; // Sẽ được service xác định lại dựa trên patientId vs userId
+      : BookingType.PROXY_FAMILY; 
 
-    const data = await this.appointmentsService.create(
-      { ...createAppointmentDto, bookingType },
-      isStaff ? undefined : currentUserId,
-    );
-    return AppResponse.created(data, 'Tạo lịch hẹn thành công');
+    this.rabbitMQService.emit(RABBITMQ_PATTERNS.APPOINTMENT.CREATE, {
+      appointmentDto: {
+        ...createAppointmentDto,
+        bookingType,
+      },
+      bookedByUserId: isStaff ? null : currentUserId,
+    });
+  }
+  @EventPattern(RABBITMQ_PATTERNS.APPOINTMENT.CREATE)
+  async handleAppointment(
+    @Payload()
+    payload: {
+      appointmentDto: CreateAppointmentDto;
+      bookingType: BookingType;
+      bookedByUserId?: string | null;
+    },
+    @Ctx() context: RmqContext,
+  ) {
+    const channel = context.getChannelRef();
+    const message = context.getMessage();
+
+    try {
+      const data = await this.appointmentsService.create(
+        {
+          ...payload.appointmentDto,
+          bookingType: payload.bookingType,
+        },
+        payload.bookedByUserId ?? undefined,
+      );
+
+      channel.ack(message);
+
+      return data;
+    } catch (e) {
+      channel.nack(message, false, true);
+      throw e;
+    }
   }
 
   @Get()
@@ -81,14 +116,17 @@ export class AppointmentsController {
   )
   @ApiOperation({ summary: 'Danh sách lịch hẹn' })
   async findAll(@Query() query: AppointmentQueryDto) {
-    return await this.appointmentsService.findAll(query)
+    return await this.appointmentsService.findAll(query);
   }
 
-  /**
-   * Lịch hẹn tôi đã đặt hộ cho người thân (bookedByUserId = me).
-   */
   @Get('my-bookings')
-  @Roles(UserRole.USER, UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
+  @Roles(
+    UserRole.USER,
+    UserRole.ADMIN,
+    UserRole.SUPER_ADMIN,
+    UserRole.STAFF,
+    UserRole.MANAGER,
+  )
   @ApiOperation({ summary: 'Lịch hẹn tôi đã đặt hộ cho người thân' })
   async myBookings(
     @CurrentUser('id') userId: string,
