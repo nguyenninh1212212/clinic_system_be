@@ -31,8 +31,23 @@ export class DoctorsService {
     if (search) {
       const qb = this.doctorRepo
         .createQueryBuilder('doctor')
-        .leftJoinAndSelect('doctor.user', 'user')
-        .leftJoinAndSelect('doctor.specialty', 'specialty')
+        .leftJoin('doctor.user', 'user')
+        .leftJoin('doctor.specialty', 'specialty')
+        .addSelect([
+          'doctor.id',
+          'doctor.userId',
+          'doctor.specialtyId',
+          'doctor.licenseNumber',
+          'doctor.bio',
+          'doctor.degree',
+          'doctor.yearsOfExperience',
+          'user.id',
+          'user.fullName',
+          'user.avatar',
+          'specialty.id',
+          'specialty.name',
+          'specialty.iconUrl',
+        ])
         .andWhere(
           '(LOWER(user.fullName) LIKE :s OR LOWER(doctor.licenseNumber) LIKE :s)',
           { s: `%${search.toLowerCase()}%` },
@@ -63,6 +78,17 @@ export class DoctorsService {
 
     const [data, total] = await this.doctorRepo.findAndCount({
       where,
+      select: {
+        id: true,
+        userId: true,
+        specialtyId: true,
+        licenseNumber: true,
+        bio: true,
+        degree: true,
+        yearsOfExperience: true,
+        user: { id: true, fullName: true, avatar: true },
+        specialty: { id: true, name: true, iconUrl: true },
+      },
       relations: { user: true, specialty: true },
       order: { user: { fullName: 'ASC' } },
       skip: (+page - 1) * +limit,
@@ -181,6 +207,13 @@ export class DoctorsService {
     if (date) where.workDate = date;
     return this.shiftRepo.find({
       where,
+      select: {
+        id: true,
+        doctorId: true,
+        workDate: true,
+        startTime: true,
+        endTime: true,
+      },
       order: { workDate: 'ASC', startTime: 'ASC' },
     });
   }

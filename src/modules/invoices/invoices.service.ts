@@ -40,11 +40,49 @@ export class InvoicesService {
     return this.findById(saved.id);
   }
 
-  async findAll() {
-    return this.invoiceRepo.find({
+  async findAll(page = 1, limit = 10) {
+        const pageNumber = Number(page);
+    const limitNumber = Number(limit);
+
+    const [data,total] = await this.invoiceRepo.findAndCount({
+      select: {
+        id: true,
+        invoiceNumber: true,
+        buyerName: true,
+        buyerPhone: true,
+        buyerEmail: true,
+        buyerAddress: true,
+        buyerTaxCode: true,
+        patientId: true,
+        totalAmount: true,
+        notes: true,
+        createdAt: true,
+        patient: { id: true, patientCode: true, fullName: true },
+        items: {
+          id: true,
+          medicineId: true,
+          itemType: true,
+          description: true,
+          quantity: true,
+          unitPrice: true,
+          lineTotal: true,
+          medicine: { id: true, name: true, unit: true },
+        },
+      },
       relations: { items: { medicine: true }, patient: true },
       order: { createdAt: 'DESC' },
+       skip: (pageNumber - 1) * limitNumber,
+      take: limitNumber,
     });
+      return {
+      data,
+      pagination: {
+        page: pageNumber,
+        limit: limitNumber,
+        total,
+        totalPages: Math.ceil(total / limitNumber),
+      },
+    };
   }
 
   async findById(id: string) {
@@ -57,7 +95,7 @@ export class InvoicesService {
   }
 
   async exportToExcel(id?: string) {
-    const invoices = id ? [await this.findById(id)] : await this.findAll();
+    const invoices = id ? [await this.findById(id)] : (await this.findAll()).data;
     if (!invoices.length) throw new NotFoundException('Không có hóa đơn để xuất');
 
     const workbook = new Workbook();

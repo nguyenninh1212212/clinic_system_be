@@ -4,10 +4,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { FindOptionsWhere, IsNull, Not, Repository } from 'typeorm';
 import { Examination } from './entities/examination.entity';
 import {
   CreateExaminationDto,
+  QueryExaminationDto,
   UpdateExaminationDto,
 } from './dto/create-examination.dto';
 
@@ -16,15 +17,24 @@ export class ExaminationsService {
   constructor(
     @InjectRepository(Examination)
     private readonly examinationRepo: Repository<Examination>,
-  ) {}
+  ) { }
 
-  async findAll(page = 1, limit = 10, doctorId?: string) {
+  async findAll(query: QueryExaminationDto) {
+    const { doctorId, limit, page, isExist } = query
     const pageNumber = Number(page);
     const limitNumber = Number(limit);
-
+    const where: FindOptionsWhere<Examination> = {
+      ...(doctorId ? { doctorId } : {}),
+      ...(isExist !== undefined
+        ? {
+          prescription: {
+            examinationId:isExist =='true'  ? Not(IsNull()) : IsNull()
+          },
+        }
+        : {}),
+    };
     const [data, total] = await this.examinationRepo.findAndCount({
-      where: doctorId ? { doctorId } : {},
-
+      where,
       relations: {
         appointment: {
           patient: true,
@@ -38,49 +48,31 @@ export class ExaminationsService {
       select: {
         id: true,
         appointmentId: true,
-        doctorId: true,
-        diagnosis: true,
-        clinicalNotes: true,
         icd10Code: true,
         followUpDate: true,
         examinedAt: true,
-
         appointment: {
           id: true,
           appointmentDate: true,
-          status: true,
-          notes: true,
-          queueNumber: true,
-
           patient: {
             id: true,
             fullName: true,
             dateOfBirth: true,
             gender: true,
             phone: true,
-            address: true,
           },
         },
 
         doctor: {
           id: true,
-          licenseNumber: true,
-          degree: true,
-          yearsOfExperience: true,
-
           user: {
             id: true,
             fullName: true,
-            avatar: true,
           },
         },
 
         prescription: {
           id: true,
-          notes: true,
-          issuedAt: true,
-          validUntil: true,
-          pharmacyStatus: true,
         },
       },
 
@@ -88,7 +80,7 @@ export class ExaminationsService {
         examinedAt: 'DESC',
       },
 
-      skip: (pageNumber - 1) * limitNumber,
+      ...(page && { skip: (pageNumber - 1) * limitNumber }),
       take: limitNumber,
     });
 
@@ -115,7 +107,7 @@ export class ExaminationsService {
           user: true,
         },
         prescription: {
-          items:true
+          items: true
         }
       },
 
@@ -165,7 +157,7 @@ export class ExaminationsService {
           issuedAt: true,
           validUntil: true,
           pharmacyStatus: true,
-          items:true
+          items: true
         },
       },
     });

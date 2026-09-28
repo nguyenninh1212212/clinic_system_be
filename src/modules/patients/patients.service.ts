@@ -45,6 +45,16 @@ export class PatientsService {
 
         const [data, total] = await this.patientRepo.findAndCount({
           where,
+          select: {
+            id: true,
+            patientCode: true,
+            fullName: true,
+            dateOfBirth: true,
+            gender: true,
+            phone: true,
+            isActive: true,
+            createdAt: true,
+          },
           order: { createdAt: 'DESC' },
           skip: (+page - 1) * +limit,
           take: +limit,
@@ -68,7 +78,26 @@ export class PatientsService {
     return this.cache.getOrSet(
       `detail:${id}`,
       async () => {
-        const patient = await this.patientRepo.findOne({ where: { id } });
+        const patient = await this.patientRepo.findOne({
+          where: { id },
+          select: {
+            id: true,
+            patientCode: true,
+            fullName: true,
+            dateOfBirth: true,
+            gender: true,
+            phone: true,
+            address: true,
+            medicalHistory: true,
+            identityNumber: true,
+            insuranceCode: true,
+            email: true,
+            userId: true,
+            isActive: true,
+            createdAt: true,
+            updatedAt: true,
+          },
+        });
         if (!patient)
           throw new NotFoundException(`Không tìm thấy bệnh nhân ID: ${id}`);
         return patient;
@@ -81,7 +110,23 @@ export class PatientsService {
    * Trả về hồ sơ bệnh nhân của user đang đăng nhập (quan hệ SELF).
    */
   async findMe(userId: string): Promise<Patient | null> {
-    return this.patientRepo.findOne({ where: { userId } });
+    return this.patientRepo.findOne({
+      where: { userId },
+      select: {
+        id: true,
+        patientCode: true,
+        fullName: true,
+        dateOfBirth: true,
+        gender: true,
+        phone: true,
+        address: true,
+        medicalHistory: true,
+        identityNumber: true,
+        insuranceCode: true,
+        email: true,
+        userId: true,
+      },
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -149,6 +194,7 @@ export class PatientsService {
     if (identityNumber && dateOfBirth) {
       const byId = await this.patientRepo.findOne({
         where: { identityNumber, userId: IsNull() },
+        select: { id: true, dateOfBirth: true },
       });
       if (byId && byId.dateOfBirth) {
         const patDob = new Date(byId.dateOfBirth).toISOString().split('T')[0];
@@ -161,6 +207,7 @@ export class PatientsService {
     if (insuranceCode) {
       const byInsurance = await this.patientRepo.findOne({
         where: { insuranceCode, userId: IsNull() },
+        select: { id: true },
       });
       if (byInsurance) return byInsurance;
     }
@@ -169,6 +216,7 @@ export class PatientsService {
     if (email) {
       const byEmail = await this.patientRepo.findOne({
         where: { email: email.toLowerCase(), userId: IsNull() },
+        select: { id: true },
       });
       if (byEmail) return byEmail;
     }
@@ -192,6 +240,7 @@ export class PatientsService {
   async linkUserToPatientByPhone(userId: string, phone: string): Promise<void> {
     const patient = await this.patientRepo.findOne({
       where: { phone },
+      select: { id: true, userId: true },
     });
     if (patient && !patient.userId) {
       await this.patientRepo.update(patient.id, { userId });
@@ -212,6 +261,7 @@ export class PatientsService {
 
     const last = await this.patientRepo
       .createQueryBuilder('p')
+      .select('p.patientCode')
       .where('p.patient_code LIKE :prefix', { prefix: `${prefix}%` })
       .orderBy('p.patient_code', 'DESC')
       .getOne();
@@ -233,6 +283,7 @@ export class PatientsService {
     if (dto.identityNumber) {
       const dup = await this.patientRepo.findOne({
         where: { identityNumber: dto.identityNumber },
+        select: { id: true },
       });
       if (dup && dup.id !== excludeId) {
         throw new BadRequestException(
@@ -243,6 +294,7 @@ export class PatientsService {
     if ((dto as any).insuranceCode) {
       const dup = await this.patientRepo.findOne({
         where: { insuranceCode: (dto as any).insuranceCode },
+        select: { id: true },
       });
       if (dup && dup.id !== excludeId) {
         throw new BadRequestException(

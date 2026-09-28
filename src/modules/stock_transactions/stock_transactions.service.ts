@@ -27,6 +27,23 @@ export class StockTransactionsService {
 
     const [data, total] = await this.txRepo.findAndCount({
       where,
+      select: {
+        id: true,
+        inventoryId: true,
+        transactionType: true,
+        quantity: true,
+        quantityBefore: true,
+        quantityAfter: true,
+        referenceId: true,
+        note: true,
+        transactedAt: true,
+        inventory: {
+          id: true,
+          medicineId: true,
+          batchNumber: true,
+          medicine: { id: true, name: true, unit: true },
+        },
+      },
       relations: { inventory: { medicine: true } },
       order: { transactedAt: 'DESC' },
       skip: (+page - 1) * +limit,

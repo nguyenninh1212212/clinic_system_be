@@ -34,7 +34,11 @@ export class UsersService {
   ) { }
 
   async findByEmail(email: string) {
-    return this.usersRepository.findOne({ where: { email } });
+    return this.usersRepository
+      .createQueryBuilder('user')
+      .addSelect('user.password')
+      .where('user.email = :email', { email })
+      .getOne();
   }
 
   async create(user: CreateUserDto): Promise<IUser> {
@@ -157,6 +161,23 @@ export class UsersService {
     const offset = (Number(page) - 1) * Number(limit);
 
     const [users, total] = await this.usersRepository.findAndCount({
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        role: true,
+        avatar: true,
+        departmentId: true,
+        positionId: true,
+        isActive: true,
+        createdAt: true,
+        position: {
+          positionCode: true,
+          positionTitle: true,
+          description: true,
+          level: true,
+        },
+      },
       relations: { position: true },
       order: { createdAt: 'DESC' },
       skip: offset,
@@ -200,7 +221,7 @@ export class UsersService {
   }
 
   async changePasswordByUser(id: string, changePasswordDto: ChangePasswordByUserDto) {
-    const user = await this.usersRepository.findOne({ where: { id } });
+    const user = await this.findByIdWithPassword(id);
     if (!user) {
       throw new BadRequestException('User not found');
     }
@@ -224,6 +245,14 @@ export class UsersService {
   private async hashPassword(password: string): Promise<string> {
     const salt = await bcrypt.genSalt();
     return bcrypt.hash(password, salt);
+  }
+
+  private async findByIdWithPassword(id: string): Promise<User | null> {
+    return this.usersRepository
+      .createQueryBuilder('user')
+      .addSelect('user.password')
+      .where('user.id = :id', { id })
+      .getOne();
   }
 
   /**
@@ -437,7 +466,7 @@ export class UsersService {
    * Unlink a social provider from an authenticated user
    */
   async unlinkSocialProvider(userId: string, provider: AuthProvider): Promise<boolean> {
-    const user = await this.usersRepository.findOne({ where: { id: userId } });
+    const user = await this.findByIdWithPassword(userId);
     if (!user) {
       throw new NotFoundException('Không tìm thấy người dùng');
     }
@@ -467,7 +496,7 @@ export class UsersService {
    * Get all linked auth providers for a user
    */
   async getUserProviders(userId: string): Promise<string[]> {
-    const user = await this.usersRepository.findOne({ where: { id: userId } });
+    const user = await this.findByIdWithPassword(userId);
     if (!user) {
       throw new NotFoundException('Không tìm thấy người dùng');
     }

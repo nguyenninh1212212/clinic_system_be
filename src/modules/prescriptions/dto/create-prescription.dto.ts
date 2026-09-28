@@ -8,6 +8,7 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { PharmacyPrescriptionStatus } from 'src/core/enums/commom.enum';
+import { BaseQuery } from 'src/modules/base/base.query';
 
 export class CreatePrescriptionDto {
   @ApiProperty({ example: 'uuid-examination' })
@@ -35,4 +36,12 @@ export class CreatePrescriptionDto {
   pharmacyStatus?: PharmacyPrescriptionStatus;
 }
 
-export class UpdatePrescriptionDto extends PartialType(CreatePrescriptionDto) {}
+export class UpdatePrescriptionDto extends PartialType(CreatePrescriptionDto) { }
+export class QueryPrescriptionDto extends BaseQuery {
+  @IsEnum(PharmacyPrescriptionStatus)
+  pharmacyStatus?: PharmacyPrescriptionStatus;
+  @IsOptional()
+  @IsString()
+  issuedAt?: string;
+
+}

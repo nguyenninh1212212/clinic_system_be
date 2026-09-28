@@ -33,7 +33,16 @@ export class PermissionService {
   }
 
   async findAllForTransferComponent() {
-    const permissions = await this.permissionRepository.find();
+    const permissions = await this.permissionRepository.find({
+      select: {
+        id: true,
+        permissionCode: true,
+        permissionName: true,
+        description: true,
+        action: true,
+        resource: true,
+      },
+    });
     const groupedPermissions: Record<string, Permission[]> = {};
 
     permissions.forEach((permission) => {

@@ -1,5 +1,7 @@
-import { IsDateString, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsBoolean, IsDateString, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { BaseQuery } from 'src/modules/base/base.query';
+import { Transform ,Type} from 'class-transformer';
 
 export class CreateExaminationDto {
   @ApiProperty({ example: 'uuid-appointment' })
@@ -24,4 +26,13 @@ export class CreateExaminationDto {
   @IsOptional() @IsString() examinedAt?: string;
 }
 
-export class UpdateExaminationDto extends PartialType(CreateExaminationDto) {}
+export class UpdateExaminationDto extends PartialType(CreateExaminationDto) { }
+export class QueryExaminationDto extends BaseQuery {
+  @IsOptional()
+  @IsString()
+  isExist?: string;
+
+  @IsOptional()
+  @IsUUID()
+  doctorId: string;
+}

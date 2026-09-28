@@ -16,6 +16,13 @@ export class SpecialtiesService {
 
     const [data, total] = await this.specialtyRepo.findAndCount({
       where: search ? { name: ILike(`%${search}%`) } : {},
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        iconUrl: true,
+        isActive: true,
+      },
       order: { name: 'ASC' },
       skip: (+page - 1) * +limit,
       take: +limit,
@@ -25,7 +32,10 @@ export class SpecialtiesService {
   }
 
   async findAllSimple() {
-    return this.specialtyRepo.find({ order: { name: 'ASC' } });
+    return this.specialtyRepo.find({
+      select: { id: true, name: true, iconUrl: true },
+      order: { name: 'ASC' },
+    });
   }
 
   async findById(id: number) {

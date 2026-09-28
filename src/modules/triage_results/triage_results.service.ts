@@ -13,6 +13,24 @@ export class TriageResultsService {
 
   async findAll(page = 1, limit = 10) {
     const [data, total] = await this.triageRepo.findAndCount({
+      select: {
+        id: true,
+        appointmentId: true,
+        bloodPressure: true,
+        heartRate: true,
+        temperature: true,
+        weight: true,
+        height: true,
+        spo2: true,
+        chiefComplaint: true,
+        triageLevel: true,
+        notes: true,
+        triagedAt: true,
+        appointment: {
+          id: true,
+          patient: { id: true, patientCode: true, fullName: true },
+        },
+      },
       relations: { appointment: { patient: true } },
       order: { triagedAt: 'DESC' },
       skip: (+page - 1) * +limit,

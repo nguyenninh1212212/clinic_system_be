@@ -1,6 +1,6 @@
 import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
 import { ExaminationsService } from './examinations.service';
-import { CreateExaminationDto, UpdateExaminationDto } from './dto/create-examination.dto';
+import { CreateExaminationDto, QueryExaminationDto, UpdateExaminationDto } from './dto/create-examination.dto';
 
 @Controller('examinations')
 export class ExaminationsController {
@@ -13,11 +13,9 @@ export class ExaminationsController {
 
   @Get()
   findAll(
-    @Query('page') page?: number,
-    @Query('limit') limit?: number,
-    @Query('doctorId') doctorId?: string,
+    @Query() query : QueryExaminationDto
   ) {
-    return this.examinationsService.findAll(page, limit, doctorId);
+    return this.examinationsService.findAll(query);
   }
 
   @Get(':id')

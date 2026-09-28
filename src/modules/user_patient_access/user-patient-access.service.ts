@@ -29,6 +29,20 @@ export class UserPatientAccessService {
   ) {
     return this.accessRepo.find({
       where: { createdBy: userId },
+      select: {
+        id: true,
+        patientId: true,
+        createdBy: true,
+        createdAt: true,
+        patient: {
+          id: true,
+          patientCode: true,
+          fullName: true,
+          dateOfBirth: true,
+          gender: true,
+          phone: true,
+        },
+      },
       relations: { patient: true },
       order: { createdAt: 'DESC' },
     });
@@ -41,6 +55,13 @@ export class UserPatientAccessService {
   async findAccessorsOfPatient(patientId: string) {
     return this.accessRepo.find({
       where: { patientId },
+      select: {
+        id: true,
+        patientId: true,
+        createdBy: true,
+        createdAt: true,
+        user: { id: true, fullName: true, email: true, avatar: true },
+      },
       relations: { user: true },
       order: { createdAt: 'DESC' },
     });

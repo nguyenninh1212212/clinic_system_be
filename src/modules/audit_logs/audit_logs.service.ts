@@ -28,6 +28,16 @@ export class AuditLogsService {
 
     const [data, total] = await this.auditRepo.findAndCount({
       where,
+      select: {
+        id: true,
+        action: true,
+        entityName: true,
+        oldValue: true,
+        newValue: true,
+        ipAddress: true,
+        userAgent: true,
+        createdAt: true,
+      },
       order: { createdAt: 'DESC' },
       skip: (+page - 1) * +limit,
       take: +limit,

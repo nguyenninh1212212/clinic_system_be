@@ -58,6 +58,15 @@ export class PositionsService {
 
     const [positions, total] = await this.positionRepository.findAndCount({
       where: whereConditions,
+      select: {
+        id: true,
+        positionCode: true,
+        positionTitle: true,
+        description: true,
+        departmentId: true,
+        level: true,
+        isActive: true,
+      },
       order: { level: 'ASC', positionTitle: 'ASC' },
       skip: (Number(page) - 1) * Number(limit),
       take: Number(limit),
@@ -80,6 +89,15 @@ export class PositionsService {
   async findAllActive(): Promise<IPosition[]> {
     const positions = await this.positionRepository.find({
       where: { isActive: true },
+      select: {
+        id: true,
+        positionCode: true,
+        positionTitle: true,
+        description: true,
+        departmentId: true,
+        level: true,
+        isActive: true,
+      },
       order: { level: 'ASC', positionTitle: 'ASC' },
     });
 

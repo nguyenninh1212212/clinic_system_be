@@ -25,6 +25,16 @@ export class NotificationsService {
     const [notifications, unRead] = await Promise.all([
       this.notificationRepository.find({
         where: { userId },
+        select: {
+          id: true,
+          userId: true,
+          title: true,
+          message: true,
+          type: true,
+          link: true,
+          isRead: true,
+          createdAt: true,
+        },
         order: { createdAt: 'DESC' },
         skip,
         take: limit,
@@ -39,6 +49,16 @@ export class NotificationsService {
     await this.notificationRepository.update(id, { isRead: true, userId });
     const data = await this.notificationRepository.findOne({
       where: { id, userId },
+      select: {
+        id: true,
+        userId: true,
+        title: true,
+        message: true,
+        type: true,
+        link: true,
+        isRead: true,
+        createdAt: true,
+      },
     });
     if (!data) {
       throw new Error('Notification not found');

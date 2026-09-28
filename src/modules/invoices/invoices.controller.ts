@@ -19,7 +19,7 @@ import { InvoicesService } from './invoices.service';
 @ApiTags('Invoices')
 @Controller('invoices')
 export class InvoicesController {
-  constructor(private readonly invoicesService: InvoicesService) {}
+  constructor(private readonly invoicesService: InvoicesService) { }
 
   @Post()
   @ApiOperation({ summary: 'Tạo hóa đơn thuốc và chi phí' })
@@ -28,8 +28,9 @@ export class InvoicesController {
   }
 
   @Get()
-  findAll() {
-    return this.invoicesService.findAll();
+  findAll(@Query('page') page?: number,
+    @Query('limit') limit?: number,) {
+    return this.invoicesService.findAll(page,limit);
   }
 
   @Get('export')

@@ -19,6 +19,17 @@ export class PrescriptionItemsService {
   async findByPrescriptionId(prescriptionId: string) {
     return this.itemRepo.find({
       where: { prescriptionId },
+      select: {
+        id: true,
+        prescriptionId: true,
+        medicineId: true,
+        quantity: true,
+        dosage: true,
+        frequency: true,
+        duration: true,
+        note: true,
+        medicine: { id: true, name: true, genericName: true, unit: true },
+      },
       relations: { medicine: true, prescription: true },
       order: { medicine: { name: 'ASC' } },
     });
