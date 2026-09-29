@@ -22,76 +22,76 @@ export class MedicinesService {
     private readonly medicineRepo: Repository<Medicine>,
   ) { }
 
- async findAll(query: MedicineQueryDto) {
-  const {
-    page = 1,
-    limit = 10,
-    search,
-    category,
-  } = query;
+  async findAll(query: MedicineQueryDto) {
+    const {
+      page = 1,
+      limit = 10,
+      search,
+      category,
+    } = query;
 
-  const pageNumber = +page;
-  const limitNumber = +limit;
+    const pageNumber = +page;
+    const limitNumber = +limit;
 
-  const qb = this.medicineRepo
-    .createQueryBuilder('medicine')
-    .leftJoin('medicine.inventories', 'inventory');
+    const qb = this.medicineRepo
+      .createQueryBuilder('medicine')
+      .leftJoin('medicine.inventories', 'inventory');
 
-  if (search) {
-    qb.andWhere(
-      `(
+    if (search) {
+      qb.andWhere(
+        `(
         medicine.name ILIKE :search
         OR medicine.genericName ILIKE :search
         OR medicine.manufacturer ILIKE :search
       )`,
-      {
-        search: `%${search}%`,
+        {
+          search: `%${search}%`,
+        },
+      );
+    }
+
+    if (category) {
+      qb.andWhere('medicine.category = :category', {
+        category,
+      });
+    }
+
+    const result = await qb
+      .select([
+        'medicine.id AS id',
+        'medicine.name AS name',
+        'medicine.genericName AS genericName',
+        'medicine.unit AS unit',
+        'medicine.category AS category',
+        'medicine.description AS description',
+        'medicine.minStockLevel AS minStockLevel',
+        'medicine.manufacturer AS manufacturer',
+        'medicine.registrationNumber AS registrationNumber',
+        'medicine.isActive AS isActive',
+        'medicine.createdAt AS createdAt',
+        'medicine.updatedAt AS updatedAt',
+        'medicine.createdBy AS createdBy',
+        'medicine.updatedBy AS updatedBy',
+      ])
+      .addSelect('COUNT(inventory.id)', 'totalStock')
+      .groupBy('medicine.id')
+      .orderBy('medicine.name', 'ASC')
+      .skip((pageNumber - 1) * limitNumber)
+      .take(limitNumber)
+      .getRawMany();
+
+    const total = Number(result[0]?.total ?? 0);
+
+    return {
+      data: result,
+      pagination: {
+        page: pageNumber,
+        limit: limitNumber,
+        total,
+        totalPages: Math.ceil(total / limitNumber),
       },
-    );
+    };
   }
-
-  if (category) {
-    qb.andWhere('medicine.category = :category', {
-      category,
-    });
-  }
-
-const result = await qb
-  .select([
-    'medicine.id AS id',
-    'medicine.name AS name',
-    'medicine.genericName AS genericName',
-    'medicine.unit AS unit',
-    'medicine.category AS category',
-    'medicine.description AS description',
-    'medicine.minStockLevel AS minStockLevel',
-    'medicine.manufacturer AS manufacturer',
-    'medicine.registrationNumber AS registrationNumber',
-    'medicine.isActive AS isActive',
-    'medicine.createdAt AS createdAt',
-    'medicine.updatedAt AS updatedAt',
-    'medicine.createdBy AS createdBy',
-    'medicine.updatedBy AS updatedBy',
-  ])
-  .addSelect('COUNT(inventory.id)', 'totalStock')
-  .groupBy('medicine.id')
-  .orderBy('medicine.name', 'ASC')
-  .skip((pageNumber - 1) * limitNumber)
-  .take(limitNumber)
-  .getRawMany();
-
-  const total = Number(result[0]?.total ?? 0);
-
-  return {
-    data: result,
-    pagination: {
-      page: pageNumber,
-      limit: limitNumber,
-      total,
-      totalPages: Math.ceil(total / limitNumber),
-    },
-  };
-}
   async findById(id: string) {
     const medicine = await this.medicineRepo.findOne({
       where: { id },
@@ -227,31 +227,58 @@ const result = await qb
     };
   }
 
-  private readExcelHeaders(row: Row) {
+  private readExcelHeaders(row: Row): Map<string, number> {
     const aliases: Record<string, string> = {
       name: 'name',
       tenthuoc: 'name',
+
       genericname: 'genericName',
       tendoatchat: 'genericName',
+
       unit: 'unit',
       donvi: 'unit',
+
       category: 'category',
       nhomthuoc: 'category',
+
       description: 'description',
       mota: 'description',
-      minstoclevel: 'minStockLevel',
+
+      minstocklevel: 'minStockLevel',
       muctontoithieu: 'minStockLevel',
+
       manufacturer: 'manufacturer',
       nhasanxuat: 'manufacturer',
+
       registrationnumber: 'registrationNumber',
       sodangky: 'registrationNumber',
     };
+
     const headers = new Map<string, number>();
 
-    row.eachCell((cell, columnNumber) => {
-      const key = this.normalizeExcelText(cell.value);
-      if (key && aliases[key]) headers.set(aliases[key], columnNumber);
+    row.eachCell((cell, colNumber) => {
+      const key = String(cell.value ?? '')
+        .trim()
+        .toLocaleLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[\s_-]+/g, '');
+
+      const normalizedHeader = aliases[key];
+
+      if (!normalizedHeader) {
+        return;
+      }
+
+      if (headers.has(normalizedHeader)) {
+        throw new BadRequestException(
+          `File Excel có nhiều cột ánh xạ tới "${normalizedHeader}"`,
+        );
+      }
+
+      headers.set(normalizedHeader, colNumber);
     });
+
     return headers;
   }
 
