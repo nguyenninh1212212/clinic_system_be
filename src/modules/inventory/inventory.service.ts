@@ -4,13 +4,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { Workbook, Row } from 'exceljs';
 import {
   Between,
   FindOptionsWhere,
-  LessThanOrEqual,
-  MoreThanOrEqual,
   Repository,
 } from 'typeorm';
+import { Medicine } from '../medicines/entities/medicine.entity';
 import { Inventory } from './entities/inventory.entity';
 import {
   CreateInventoryDto,
@@ -18,11 +18,23 @@ import {
   UpdateInventoryDto,
 } from './dto/create-inventory.dto';
 
+interface ImportInventoryRow {
+  medicineId?: string;
+  medicineName?: string;
+  warehouseLocation?: string;
+  batchNumber?: string;
+  expiryDate?: string;
+  quantity: number;
+  unitCost?: number;
+}
+
 @Injectable()
 export class InventoryService {
   constructor(
     @InjectRepository(Inventory)
     private readonly inventoryRepo: Repository<Inventory>,
+    @InjectRepository(Medicine)
+    private readonly medicineRepo: Repository<Medicine>,
   ) {}
 
   async findAll(query: InventoryQueryDto) {
@@ -39,11 +51,13 @@ export class InventoryService {
 
     if (expiringSoon) {
       const now = new Date();
-
       const future = new Date();
       future.setDate(future.getDate() + 30);
-
       where.expiryDate = Between(now, future);
+    }
+
+    if (lowStock) {
+      where.quantity = 0;
     }
 
     const [data, total] = await this.inventoryRepo.findAndCount({
@@ -139,5 +153,261 @@ export class InventoryService {
       );
     }
     await this.inventoryRepo.delete(id);
+  }
+
+  async exportToExcel(id?: string) {
+    const inventories = id
+      ? [await this.findById(id)]
+      : (await this.findAll({ page: 1, limit: Number.MAX_SAFE_INTEGER })).data;
+
+    if (!inventories.length) {
+      throw new NotFoundException('Không có dữ liệu tồn kho để xuất');
+    }
+
+    const workbook = new Workbook();
+    const worksheet = workbook.addWorksheet('Inventory');
+    worksheet.columns = [
+      { header: 'medicineId', key: 'medicineId', width: 38 },
+      { header: 'medicineName', key: 'medicineName', width: 26 },
+      { header: 'warehouseLocation', key: 'warehouseLocation', width: 18 },
+      { header: 'batchNumber', key: 'batchNumber', width: 18 },
+      { header: 'expiryDate', key: 'expiryDate', width: 16 },
+      { header: 'quantity', key: 'quantity', width: 12 },
+      { header: 'unitCost', key: 'unitCost', width: 16 },
+      { header: 'manufacturer', key: 'manufacturer', width: 24 },
+      { header: 'registrationNumber', key: 'registrationNumber', width: 22 },
+    ];
+
+    for (const inventory of inventories) {
+      worksheet.addRow({
+        medicineId: inventory.medicineId,
+        medicineName: inventory.medicine?.name ?? '',
+        warehouseLocation: inventory.warehouseLocation ?? '',
+        batchNumber: inventory.batchNumber ?? '',
+        expiryDate: inventory.expiryDate
+          ? new Date(inventory.expiryDate).toISOString().slice(0, 10)
+          : '',
+        quantity: Number(inventory.quantity ?? 0),
+        unitCost: Number(inventory.unitCost ?? 0),
+        manufacturer: inventory.medicine?.manufacturer ?? '',
+        registrationNumber: inventory.medicine?.registrationNumber ?? '',
+      });
+    }
+
+    worksheet.getRow(1).font = { bold: true };
+    return Buffer.from(await workbook.xlsx.writeBuffer());
+  }
+
+  async importFromExcel(buffer: Buffer, fileName: string) {
+    if (!/\.xlsx$/i.test(fileName)) {
+      throw new BadRequestException('Chỉ hỗ trợ file Excel có định dạng .xlsx');
+    }
+
+    const workbook = new Workbook();
+    try {
+      await workbook.xlsx.load(buffer as any);
+    } catch {
+      throw new BadRequestException('File Excel không hợp lệ hoặc không thể đọc được');
+    }
+
+    const worksheet = workbook.worksheets[0];
+    if (!worksheet) {
+      throw new BadRequestException('File Excel không có worksheet');
+    }
+
+    const headers = this.readExcelHeaders(worksheet.getRow(1));
+    const requiredHeaders = ['medicineId', 'quantity'];
+    const missingHeaders = requiredHeaders.filter((header) => !headers.has(header));
+    if (missingHeaders.length) {
+      throw new BadRequestException(`Thiếu cột bắt buộc: ${missingHeaders.join(', ')}`);
+    }
+
+    const rows: ImportInventoryRow[] = [];
+    worksheet.eachRow((row, rowNumber) => {
+      if (rowNumber === 1 || this.isEmptyExcelRow(row)) return;
+      rows.push(this.parseExcelInventoryRow(row, headers, rowNumber));
+    });
+
+    if (!rows.length) {
+      throw new BadRequestException('File Excel không có dữ liệu tồn kho');
+    }
+
+    const medicines = await this.medicineRepo.find({
+      where: rows
+        .filter((row) => row.medicineName)
+        .map((row) => ({ name: row.medicineName as string })),
+    });
+    const medicineByName = new Map(
+      medicines.map((medicine) => [medicine.name.toLocaleLowerCase(), medicine]),
+    );
+
+    const created = await this.inventoryRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(Inventory);
+      const saved: Inventory[] = [];
+
+      for (const [index, row] of rows.entries()) {
+        let medicineId = row.medicineId;
+
+        if (!medicineId && row.medicineName) {
+          const medicine = medicineByName.get(row.medicineName.toLocaleLowerCase());
+          if (!medicine) {
+            throw new BadRequestException(
+              `Dòng ${index + 2}: không tìm thấy thuốc "${row.medicineName}"`,
+            );
+          }
+          medicineId = medicine.id;
+        }
+
+        if (!medicineId) {
+          throw new BadRequestException(`Dòng ${index + 2}: phải có medicineId hoặc medicineName`);
+        }
+
+        const medicine = await this.medicineRepo.findOne({ where: { id: medicineId } });
+        if (!medicine) {
+          throw new BadRequestException(`Dòng ${index + 2}: không tìm thấy thuốc ID "${medicineId}"`);
+        }
+
+        const inventory = repo.create({
+          medicineId,
+          warehouseLocation: row.warehouseLocation || undefined,
+          batchNumber: row.batchNumber || undefined,
+          expiryDate: row.expiryDate ? new Date(row.expiryDate) : undefined,
+          quantity: row.quantity,
+          unitCost: row.unitCost ?? 0,
+        });
+
+        saved.push(await repo.save(inventory));
+      }
+
+      return saved;
+    });
+
+    return {
+      imported: created.length,
+      message: `Đã nhập ${created.length} lô tồn kho từ file Excel`,
+    };
+  }
+
+  private readExcelHeaders(row: Row): Map<string, number> {
+    const aliases: Record<string, string> = {
+      medicineid: 'medicineId',
+      medicine: 'medicineId',
+      madonthuoc: 'medicineId',
+      medicinename: 'medicineName',
+      tenthuoc: 'medicineName',
+      warehouselocation: 'warehouseLocation',
+      kho: 'warehouseLocation',
+      batchnumber: 'batchNumber',
+      lot: 'batchNumber',
+      batch: 'batchNumber',
+      expirydate: 'expiryDate',
+      handung: 'expiryDate',
+      quantity: 'quantity',
+      soluong: 'quantity',
+      unitcost: 'unitCost',
+      dongia: 'unitCost',
+      gia: 'unitCost',
+    };
+
+    const headers = new Map<string, number>();
+    row.eachCell((cell, colNumber) => {
+      const key = this.normalizeExcelText(String(cell.value ?? ''));
+      const normalizedHeader = aliases[key];
+      if (!normalizedHeader) {
+        return;
+      }
+      if (headers.has(normalizedHeader)) {
+        throw new BadRequestException(
+          `File Excel có nhiều cột ánh xạ tới "${normalizedHeader}"`,
+        );
+      }
+      headers.set(normalizedHeader, colNumber);
+    });
+
+    return headers;
+  }
+
+  private parseExcelInventoryRow(
+    row: Row,
+    headers: Map<string, number>,
+    rowNumber: number,
+  ): ImportInventoryRow {
+    const value = (header: string) => {
+      const column = headers.get(header);
+      return column ? this.readExcelCellValue(row.getCell(column).value) : '';
+    };
+
+    const medicineId = value('medicineId');
+    const medicineName = value('medicineName');
+    const quantityText = value('quantity');
+    const quantity = Number(quantityText);
+
+    if (!medicineId && !medicineName) {
+      throw new BadRequestException(`Dòng ${rowNumber}: phải có medicineId hoặc medicineName`);
+    }
+    if (!quantityText || Number.isNaN(quantity) || !Number.isInteger(quantity) || quantity < 0) {
+      throw new BadRequestException(`Dòng ${rowNumber}: quantity phải là số nguyên không âm`);
+    }
+
+    const unitCostText = value('unitCost');
+    const unitCost = unitCostText ? Number(unitCostText) : undefined;
+    if (
+      unitCostText &&
+      (unitCost === undefined || Number.isNaN(unitCost) || unitCost < 0)
+    ) {
+      throw new BadRequestException(`Dòng ${rowNumber}: unitCost phải là số >= 0`);
+    }
+
+    const expiryDate = value('expiryDate');
+    if (expiryDate && Number.isNaN(new Date(expiryDate).getTime())) {
+      throw new BadRequestException(`Dòng ${rowNumber}: expiryDate không hợp lệ`);
+    }
+
+    return {
+      medicineId: medicineId || undefined,
+      medicineName: medicineName || undefined,
+      warehouseLocation: value('warehouseLocation') || undefined,
+      batchNumber: value('batchNumber') || undefined,
+      expiryDate: expiryDate || undefined,
+      quantity,
+      unitCost,
+    };
+  }
+
+  private normalizeExcelText(value: unknown): string {
+    if (value === null || value === undefined) return '';
+    const text = typeof value === 'object' && value !== null && 'result' in value
+      ? String(value.result)
+      : String(value);
+    return text
+      .trim()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .replace(/Đ/g, 'D')
+      .replace(/[\s_-]+/g, '')
+      .toLowerCase();
+  }
+
+  private readExcelCellValue(value: unknown): string {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'object' && value !== null && 'result' in value) {
+      return String(value.result).trim();
+    }
+    if (typeof value === 'object' && value !== null && 'richText' in value) {
+      const richText = (value as { richText: Array<{ text: string }> }).richText;
+      return richText.map(({ text }) => text).join('').trim();
+    }
+    return String(value).trim();
+  }
+
+  private isEmptyExcelRow(row: Row): boolean {
+    let hasValue = false;
+    row.eachCell((cell) => {
+      if (this.normalizeExcelText(cell.value)) {
+        hasValue = true;
+      }
+    });
+    return !hasValue;
   }
 }

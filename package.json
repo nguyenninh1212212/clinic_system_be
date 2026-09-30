@@ -88,6 +88,9 @@
     "transform": {
       "^.+\\.(t|j)s$": "ts-jest"
     },
+    "transformIgnorePatterns": [
+      "/node_modules/(?!(uuid|@nestjs/typeorm|@nestjs/swagger|@nestjs/common|@nestjs/core|@nestjs/config|@nestjs/jwt)/)"
+    ],
     "collectCoverageFrom": [
       "**/*.(t|j)s"
     ],
