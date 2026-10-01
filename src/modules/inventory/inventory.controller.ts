@@ -55,7 +55,7 @@ export class InventoryController {
     },
   })
   @UseInterceptors(FileInterceptor('file'))
-  import(@UploadedFile() file: Express.Multer.File) {
+  import(@UploadedFile() file: {readonly buffer: Buffer; readonly originalname: string }) {
     if (!file) {
       throw new BadRequestException('Vui lòng tải lên file Excel');
     }
