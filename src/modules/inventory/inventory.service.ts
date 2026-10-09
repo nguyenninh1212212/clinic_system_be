@@ -8,6 +8,7 @@ import { Workbook, Row } from 'exceljs';
 import {
   Between,
   FindOptionsWhere,
+  ILike,
   Repository,
 } from 'typeorm';
 import { Medicine } from '../medicines/entities/medicine.entity';
@@ -38,7 +39,7 @@ export class InventoryService {
   ) {}
 
   async findAll(query: InventoryQueryDto) {
-    const { page = 1, limit = 10, medicineId, expiringSoon, lowStock } = query;
+    const { page = 1, limit = 10, medicineId, batchNumber, warehouseLocation, expiryFrom, expiryTo, quantity, expiringSoon, lowStock } = query;
 
     const pageNumber = Number(page);
     const limitNumber = Number(limit);
@@ -48,15 +49,25 @@ export class InventoryService {
     if (medicineId) {
       where.medicineId = medicineId;
     }
+    if (batchNumber) where.batchNumber = ILike(`%${batchNumber}%`);
+    if (warehouseLocation) where.warehouseLocation = ILike(`%${warehouseLocation}%`);
+    if (quantity !== undefined) where.quantity = quantity;
 
-    if (expiringSoon) {
+    if (expiringSoon === true || expiringSoon === 'true' as any) {
       const now = new Date();
       const future = new Date();
       future.setDate(future.getDate() + 30);
       where.expiryDate = Between(now, future);
     }
 
-    if (lowStock) {
+    if (expiryFrom || expiryTo) {
+      where.expiryDate = Between(
+        expiryFrom ? new Date(expiryFrom) : new Date(0),
+        expiryTo ? new Date(`${expiryTo}T23:59:59.999`) : new Date('9999-12-31'),
+      );
+    }
+
+    if (lowStock === true || lowStock === 'true' as any) {
       where.quantity = 0;
     }
 

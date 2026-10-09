@@ -16,15 +16,22 @@ export class PrescriptionsService {
   ) { }
 
   async findAll(query: QueryPrescriptionDto) {
-    const { limit, page, issuedAt, pharmacyStatus } = query
+    const { limit, page, issuedAt, pharmacyStatus, examinationId, validUntil } = query
     const pageNumber = Number(page);
     const limitNumber = Number(limit);
     const startOfDay = new Date(`${issuedAt}T00:00:00`);
     const endOfDay = new Date(`${issuedAt}T23:59:59.999`);
     const where: FindOptionsWhere<Prescription> = {
+      ...(pharmacyStatus ? { pharmacyStatus } : {}),
+      ...(examinationId ? { examinationId } : {}),
       ...(issuedAt
         ? {
           issuedAt: Between(startOfDay, endOfDay),
+        }
+        : {}),
+      ...(validUntil
+        ? {
+          validUntil: Between(new Date(`${validUntil}T00:00:00`), new Date(`${validUntil}T23:59:59.999`)),
         }
         : {}),
     }

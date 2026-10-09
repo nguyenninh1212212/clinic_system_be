@@ -13,7 +13,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { CreateInvoiceDto } from './dto/invoice.dto';
+import { CreateInvoiceDto, InvoiceQueryDto } from './dto/invoice.dto';
 import { InvoicesService } from './invoices.service';
 
 @ApiTags('Invoices')
@@ -28,9 +28,8 @@ export class InvoicesController {
   }
 
   @Get()
-  findAll(@Query('page') page?: number,
-    @Query('limit') limit?: number,) {
-    return this.invoicesService.findAll(page,limit);
+  findAll(@Query() query: InvoiceQueryDto) {
+    return this.invoicesService.findAll(query);
   }
 
   @Get('export')

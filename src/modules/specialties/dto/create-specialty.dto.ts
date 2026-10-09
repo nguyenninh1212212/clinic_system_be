@@ -18,4 +18,5 @@ export class SpecialtyQueryDto {
   @ApiPropertyOptional({ default: 1 }) page?: number = 1;
   @ApiPropertyOptional({ default: 10 }) limit?: number = 10;
   @ApiPropertyOptional() search?: string;
+  @ApiPropertyOptional() isActive?: boolean;
 }

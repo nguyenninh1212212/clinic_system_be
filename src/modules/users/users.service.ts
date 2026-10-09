@@ -7,7 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcrypt';
 import { RedisService } from 'src/core/cache/redis-cache.service';
 import { AuthProvider, UserRole } from 'src/core/enums/commom.enum';
-import { FindOptionsWhere, In, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
 import { Permission } from '../permissions/entities/permission.entity';
 import {
   ChangePasswordByUserDto,
@@ -178,10 +178,22 @@ export class UsersService {
   async findWithPagination(
     filter: IUserPaginationFilter,
   ): Promise<IUserPaginationResult> {
-    const { page, limit } = filter;
+    const { page, limit, search, role, departmentId, positionId, isActive } = filter;
     const offset = (Number(page) - 1) * Number(limit);
+    const baseFilter = {
+      ...(role && { role: role as UserRole }),
+      ...(departmentId !== undefined && { departmentId }),
+      ...(positionId !== undefined && { positionId }),
+      ...(isActive !== undefined && { isActive: isActive === true || isActive === 'true' as any }),
+    };
 
     const [users, total] = await this.usersRepository.findAndCount({
+      where: search
+        ? [
+            { ...baseFilter, fullName: ILike(`%${search}%`) },
+            { ...baseFilter, email: ILike(`%${search}%`) },
+          ]
+        : baseFilter,
       select: {
         id: true,
         fullName: true,

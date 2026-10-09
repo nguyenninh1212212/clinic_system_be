@@ -1,6 +1,6 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
 import { TriageResultsService } from './triage_results.service';
-import { CreateTriageResultDto } from './dto/create-triage_result.dto';
+import { CreateTriageResultDto, TriageQueryDto } from './dto/create-triage_result.dto';
 import { UpdateTriageResultDto } from './dto/update-triage_result.dto';
 
 @Controller('triage-results')
@@ -13,8 +13,8 @@ export class TriageResultsController {
   }
 
   @Get()
-  findAll() {
-    return this.triageResultsService.findAll();
+  findAll(@Query() query: TriageQueryDto) {
+    return this.triageResultsService.findAll(query);
   }
 
   @Get(':id')

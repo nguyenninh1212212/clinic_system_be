@@ -20,6 +20,7 @@ export class AuditLogQueryDto {
   @ApiPropertyOptional() userId?: string;
   @ApiPropertyOptional({ enum: AuditAction }) action?: AuditAction;
   @ApiPropertyOptional() entityName?: string;
+  @ApiPropertyOptional() entityId?: string;
   @ApiPropertyOptional() dateFrom?: string;
   @ApiPropertyOptional() dateTo?: string;
 }

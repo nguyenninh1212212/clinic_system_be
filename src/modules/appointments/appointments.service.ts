@@ -49,18 +49,24 @@ export class AppointmentsService {
   ) {}
 
  async findAll(query: AppointmentQueryDto) {
-  const { page = 1, limit = 10, patientId, doctorId, status, date } = query;
+  const { page = 1, limit = 10, patientId, doctorId, status, date, bookedByUserId, dateFrom, dateTo } = query;
 
   const where: FindOptionsWhere<Appointment> = {};
 
   if (patientId) where.patientId = patientId;
   if (doctorId) where.doctorId = doctorId;
   if (status) where.status = status;
+  if (bookedByUserId) where.bookedByUserId = bookedByUserId;
 
   if (date) {
     where.appointmentDate = Between(
       dayjs(date).startOf('day').toDate(),
       dayjs(date).endOf('day').toDate(),
+    );
+  } else if (dateFrom || dateTo) {
+    where.appointmentDate = Between(
+      dateFrom ? dayjs(dateFrom).startOf('day').toDate() : new Date(0),
+      dateTo ? dayjs(dateTo).endOf('day').toDate() : new Date('9999-12-31'),
     );
   }
 
@@ -207,9 +213,22 @@ async findById(id: string) {
   }
 
   async findByBookerUserId(bookedByUserId: string, query: AppointmentQueryDto) {
-    const { page = 1, limit = 10, status } = query;
+    const { page = 1, limit = 10, status, patientId, doctorId, date, dateFrom, dateTo } = query;
     const where: FindOptionsWhere<Appointment> = { bookedByUserId };
     if (status) where.status = status;
+    if (patientId) where.patientId = patientId;
+    if (doctorId) where.doctorId = doctorId;
+    if (date) {
+      where.appointmentDate = Between(
+        dayjs(date).startOf('day').toDate(),
+        dayjs(date).endOf('day').toDate(),
+      );
+    } else if (dateFrom || dateTo) {
+      where.appointmentDate = Between(
+        dateFrom ? dayjs(dateFrom).startOf('day').toDate() : new Date(0),
+        dateTo ? dayjs(dateTo).endOf('day').toDate() : new Date('9999-12-31'),
+      );
+    }
 
     const [data, total] = await this.appointmentRepo.findAndCount({
       where,

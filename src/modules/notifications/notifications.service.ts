@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, UpdateResult } from 'typeorm';
+import { Between, ILike, Repository, UpdateResult } from 'typeorm';
 import { Notification } from './entities/notification.entity';
-import { NotificationDto } from './dto/notification.dto';
+import { NotificationDto, NotificationQueryDto } from './dto/notification.dto';
 
 @Injectable()
 export class NotificationsService {
@@ -17,14 +17,32 @@ export class NotificationsService {
 
   async getNotifications(
     userId: string,
-    page: number = 1,
-    limit: number = 5,
+    query: NotificationQueryDto = new NotificationQueryDto(),
   ): Promise<{ notifications: Notification[]; unRead: number }> {
+    const { page = 1, limit = 5, isRead, type, search, dateFrom, dateTo } = query;
     const skip = (page - 1) * limit;
+    const filters = {
+      userId,
+      ...(isRead !== undefined && { isRead: isRead === true || isRead === 'true' as any }),
+      ...(type && { type }),
+      ...(dateFrom || dateTo
+        ? {
+            createdAt: Between(
+              dateFrom ? new Date(dateFrom) : new Date(0),
+              dateTo ? new Date(`${dateTo}T23:59:59.999`) : new Date('9999-12-31'),
+            ),
+          }
+        : {}),
+    };
 
     const [notifications, unRead] = await Promise.all([
       this.notificationRepository.find({
-        where: { userId },
+        where: search
+          ? [
+              { ...filters, title: ILike(`%${search}%`) },
+              { ...filters, message: ILike(`%${search}%`) },
+            ]
+          : filters,
         select: {
           id: true,
           userId: true,

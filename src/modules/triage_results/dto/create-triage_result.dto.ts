@@ -36,3 +36,13 @@ export class CreateTriageResultDto {
 }
 
 export class UpdateTriageResultDto extends PartialType(CreateTriageResultDto) {}
+
+export class TriageQueryDto {
+  @ApiPropertyOptional({ default: 1 }) @Type(() => Number) @IsOptional() @IsInt() @Min(1) page = 1;
+  @ApiPropertyOptional({ default: 10 }) @Type(() => Number) @IsOptional() @IsInt() @Min(1) limit = 10;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() appointmentId?: string;
+  @ApiPropertyOptional({ enum: TriageLevel }) @IsOptional() @IsEnum(TriageLevel) triageLevel?: TriageLevel;
+  @ApiPropertyOptional() @IsOptional() @IsString() chiefComplaint?: string;
+  @ApiPropertyOptional({ example: '2026-09-01' }) @IsOptional() @IsString() dateFrom?: string;
+  @ApiPropertyOptional({ example: '2026-09-30' }) @IsOptional() @IsString() dateTo?: string;
+}

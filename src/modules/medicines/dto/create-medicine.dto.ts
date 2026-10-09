@@ -37,4 +37,9 @@ export class MedicineQueryDto {
   @ApiPropertyOptional({ description: 'Tìm theo tên, tên generic, nhà sản xuất' }) search?: string;
   @ApiPropertyOptional({ enum: MedicineCategory }) category?: MedicineCategory;
   @ApiPropertyOptional({ description: 'Lọc thuốc sắp hết (dưới mức tối thiểu)' }) lowStock?: boolean;
+  @ApiPropertyOptional() genericName?: string;
+  @ApiPropertyOptional() unit?: string;
+  @ApiPropertyOptional() manufacturer?: string;
+  @ApiPropertyOptional() registrationNumber?: string;
+  @ApiPropertyOptional() isActive?: boolean;
 }

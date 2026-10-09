@@ -2,10 +2,10 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Row, Workbook } from 'exceljs';
 import { InvoiceItemType } from 'src/core/enums/commom.enum';
-import { In, Repository } from 'typeorm';
+import { Between, ILike, In, Repository } from 'typeorm';
 import { Medicine } from '../medicines/entities/medicine.entity';
 import { Patient } from '../patients/entities/patient.entity';
-import { CreateInvoiceDto } from './dto/invoice.dto';
+import { CreateInvoiceDto, InvoiceQueryDto } from './dto/invoice.dto';
 import { InvoiceItem } from './entities/invoice-item.entity';
 import { Invoice } from './entities/invoice.entity';
 
@@ -40,11 +40,29 @@ export class InvoicesService {
     return this.findById(saved.id);
   }
 
-  async findAll(page = 1, limit = 10) {
-        const pageNumber = Number(page);
+  async findAll(query: InvoiceQueryDto = new InvoiceQueryDto()) {
+    const { page = 1, limit = 10, search, patientId, dateFrom, dateTo } = query;
+    const pageNumber = Number(page);
     const limitNumber = Number(limit);
+    const filters = {
+      ...(patientId && { patientId }),
+      ...(dateFrom || dateTo
+        ? {
+            createdAt: Between(
+              dateFrom ? new Date(dateFrom) : new Date(0),
+              dateTo ? new Date(`${dateTo}T23:59:59.999`) : new Date('9999-12-31'),
+            ),
+          }
+        : {}),
+    };
 
     const [data,total] = await this.invoiceRepo.findAndCount({
+      where: search
+        ? [
+            { ...filters, invoiceNumber: ILike(`%${search}%`) },
+            { ...filters, buyerName: ILike(`%${search}%`) },
+          ]
+        : filters,
       select: {
         id: true,
         invoiceNumber: true,

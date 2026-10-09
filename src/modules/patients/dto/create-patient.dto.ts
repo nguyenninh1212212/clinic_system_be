@@ -79,4 +79,6 @@ export class PatientQueryDto {
 
   @ApiPropertyOptional({ enum: Gender })
   gender?: Gender;
+  @ApiPropertyOptional() isActive?: boolean;
+  @ApiPropertyOptional() patientCode?: string;
 }

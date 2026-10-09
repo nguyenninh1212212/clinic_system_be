@@ -28,6 +28,11 @@ export class InventoryQueryDto {
   @ApiPropertyOptional({ default: 1 }) @Type(() => Number) page?: number = 1;
   @ApiPropertyOptional({ default: 10 }) @Type(() => Number) limit?: number = 10;
   @ApiPropertyOptional() medicineId?: string;
+  @ApiPropertyOptional() batchNumber?: string;
+  @ApiPropertyOptional() warehouseLocation?: string;
+  @ApiPropertyOptional({ example: '2026-09-01' }) expiryFrom?: string;
+  @ApiPropertyOptional({ example: '2026-09-30' }) expiryTo?: string;
+  @ApiPropertyOptional() quantity?: number;
   @ApiPropertyOptional({ description: 'Lọc lô sắp hết hạn (30 ngày tới)' }) expiringSoon?: boolean;
   @ApiPropertyOptional({ description: 'Lọc tồn kho thấp' }) lowStock?: boolean;
 }

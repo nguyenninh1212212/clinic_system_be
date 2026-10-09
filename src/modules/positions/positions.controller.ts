@@ -53,8 +53,8 @@ export class PositionsController {
   @Get('all')
   @ApiOperation({ summary: 'Lấy tất cả vị trí đang hoạt động (dùng cho dropdown)' })
   @ApiResponse({ status: 200, description: 'Danh sách tất cả vị trí active' })
-  async findAllActive() {
-    const data = await this.positionsService.findAllActive();
+  async findAllActive(@Query() query: PositionQueryDto) {
+    const data = await this.positionsService.findAllActive(query);
     return AppResponse.ok(data, 'Lấy danh sách vị trí thành công');
   }
 

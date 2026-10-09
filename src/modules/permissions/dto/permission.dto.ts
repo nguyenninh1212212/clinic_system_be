@@ -33,3 +33,20 @@ export class CreatePermissionDto {
   @IsEnum(ResourceType)
   resource: ResourceType;
 }
+
+export class PermissionQueryDto {
+  @ApiPropertyOptional({ enum: ResourceType })
+  @IsOptional()
+  @IsEnum(ResourceType)
+  resource?: ResourceType;
+
+  @ApiPropertyOptional({ enum: PermissionAction })
+  @IsOptional()
+  @IsEnum(PermissionAction)
+  action?: PermissionAction;
+
+  @ApiPropertyOptional({ description: 'Tìm theo mã, tên hoặc mô tả quyền' })
+  @IsOptional()
+  @IsString()
+  search?: string;
+}

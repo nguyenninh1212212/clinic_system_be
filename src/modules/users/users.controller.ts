@@ -46,6 +46,7 @@ export class UsersController {
     @Query('search') search?: string,
     @Query('role') role?: UserRole,
     @Query('departmentId') departmentId?: number,
+    @Query('positionId') positionId?: number,
     @Query('isActive') isActive?: boolean,
   ) {
     return this.usersService.findWithPagination({
@@ -54,6 +55,7 @@ export class UsersController {
       search,
       role,
       departmentId,
+      positionId,
       isActive,
     });
   }

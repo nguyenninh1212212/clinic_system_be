@@ -24,24 +24,27 @@ export class PatientsService {
   ) {}
 
   async findAll(query: PatientQueryDto) {
-    const { page = 1, limit = 10, search, gender } = query;
+    const { page = 1, limit = 10, search, gender, isActive, patientCode } = query;
 
-    const cacheKey = `list:${JSON.stringify({ page, limit, search, gender })}`;
+    const cacheKey = `list:${JSON.stringify({ page, limit, search, gender, isActive, patientCode })}`;
 
     return this.cache.getOrSet(
       cacheKey,
       async () => {
+        const exactFilters = {
+          ...(gender && { gender }),
+          ...(isActive !== undefined && { isActive: isActive === true || isActive === 'true' as any }),
+          ...(patientCode && { patientCode: ILike(`%${patientCode}%`) }),
+        };
         const where: any[] = search
           ? [
-              { fullName: ILike(`%${search}%`), ...(gender && { gender }) },
-              { phone: ILike(`%${search}%`), ...(gender && { gender }) },
-              { identityNumber: ILike(`%${search}%`), ...(gender && { gender }) },
-              { patientCode: ILike(`%${search}%`), ...(gender && { gender }) },
-              { insuranceCode: ILike(`%${search}%`), ...(gender && { gender }) },
+              { fullName: ILike(`%${search}%`), ...exactFilters },
+              { phone: ILike(`%${search}%`), ...exactFilters },
+              { identityNumber: ILike(`%${search}%`), ...exactFilters },
+              { patientCode: ILike(`%${search}%`), ...exactFilters },
+              { insuranceCode: ILike(`%${search}%`), ...exactFilters },
             ]
-          : gender
-            ? [{ gender }]
-            : [{}];
+          : [exactFilters];
 
         const [data, total] = await this.patientRepo.findAndCount({
           where,

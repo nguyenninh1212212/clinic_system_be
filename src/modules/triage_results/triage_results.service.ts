@@ -1,8 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Between, ILike, Repository } from 'typeorm';
 import { TriageResult } from './entities/triage_result.entity';
-import { CreateTriageResultDto, UpdateTriageResultDto } from './dto/create-triage_result.dto';
+import { CreateTriageResultDto, TriageQueryDto, UpdateTriageResultDto } from './dto/create-triage_result.dto';
 
 @Injectable()
 export class TriageResultsService {
@@ -11,8 +11,22 @@ export class TriageResultsService {
     private readonly triageRepo: Repository<TriageResult>,
   ) { }
 
-  async findAll(page = 1, limit = 10) {
+  async findAll(query: TriageQueryDto = new TriageQueryDto()) {
+    const { page = 1, limit = 10, appointmentId, triageLevel, chiefComplaint, dateFrom, dateTo } = query;
     const [data, total] = await this.triageRepo.findAndCount({
+      where: {
+        ...(appointmentId && { appointmentId }),
+        ...(triageLevel && { triageLevel }),
+        ...(chiefComplaint && { chiefComplaint: ILike(`%${chiefComplaint}%`) }),
+        ...(dateFrom || dateTo
+          ? {
+              triagedAt: Between(
+                dateFrom ? new Date(dateFrom) : new Date(0),
+                dateTo ? new Date(`${dateTo}T23:59:59.999`) : new Date('9999-12-31'),
+              ),
+            }
+          : {}),
+      },
       select: {
         id: true,
         appointmentId: true,

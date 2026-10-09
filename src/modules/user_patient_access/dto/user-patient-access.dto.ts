@@ -75,4 +75,8 @@ export class CreateFamilyPatientDto {
 }
 
 /** Query cho danh sách hồ sơ bệnh nhân mà user đang quản lý */
-export class MyPatientsQueryDto { }
+export class MyPatientsQueryDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() search?: string;
+  @ApiPropertyOptional({ enum: PatientRelationship }) @IsOptional() @IsEnum(PatientRelationship) relationship?: PatientRelationship;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() isLegalGuardian?: boolean;
+}

@@ -1,10 +1,10 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { PermissionService } from './permission.service';
 import { JwtGuard } from 'src/core/guards/jwt.guard';
 import { RolesGuard } from 'src/core/guards/roles.guard';
 import { UserRole } from 'src/core/enums/commom.enum';
 import { Roles } from 'src/core/decorators/roles.decorator';
-import { CreatePermissionDto } from './dto/permission.dto';
+import { CreatePermissionDto, PermissionQueryDto } from './dto/permission.dto';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 
 @ApiTags('Permissions')
@@ -17,8 +17,8 @@ export class PermissionsController {
   @Get('')
   @UseGuards(JwtGuard, RolesGuard)
   @Roles(UserRole.SUPER_ADMIN)
-  async getPermissionsForTransfer() {
-    return this.permissionService.findAllForTransferComponent();
+  async getPermissionsForTransfer(@Query() query: PermissionQueryDto) {
+    return this.permissionService.findAllForTransferComponent(query);
   }
   @ApiOperation({ summary: 'Cập nhật quyền' })
   @Put('/:id')

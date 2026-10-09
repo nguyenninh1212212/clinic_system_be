@@ -76,4 +76,6 @@ export class AppointmentQueryDto {
   @ApiPropertyOptional({ enum: AppointmentStatus }) status?: AppointmentStatus;
   @ApiPropertyOptional({ example: '2026-09-25' }) date?: string;
   @ApiPropertyOptional({ description: 'Lọc theo người đặt lịch hộ' }) bookedByUserId?: string;
+  @ApiPropertyOptional({ example: '2026-09-01' }) dateFrom?: string;
+  @ApiPropertyOptional({ example: '2026-09-30' }) dateTo?: string;
 }

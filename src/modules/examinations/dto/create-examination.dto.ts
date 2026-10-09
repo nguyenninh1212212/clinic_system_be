@@ -35,4 +35,9 @@ export class QueryExaminationDto extends BaseQuery {
   @IsOptional()
   @IsUUID()
   doctorId: string;
+  @IsOptional() @IsUUID() appointmentId?: string;
+  @IsOptional() @IsString() icd10Code?: string;
+  @IsOptional() @IsString() diagnosis?: string;
+  @IsOptional() @IsDateString() dateFrom?: string;
+  @IsOptional() @IsDateString() dateTo?: string;
 }

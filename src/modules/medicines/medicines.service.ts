@@ -5,7 +5,7 @@ import {
 } from '@nestjs/common';
 import { Workbook, Row } from 'exceljs';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, ILike, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 
 import { Medicine } from './entities/medicine.entity';
 import {
@@ -28,6 +28,12 @@ export class MedicinesService {
       limit = 10,
       search,
       category,
+      genericName,
+      unit,
+      manufacturer,
+      registrationNumber,
+      isActive,
+      lowStock,
     } = query;
 
     const pageNumber = +page;
@@ -56,6 +62,38 @@ export class MedicinesService {
       });
     }
 
+    for (const [field, value] of Object.entries({
+      genericName,
+      unit,
+      manufacturer,
+      registrationNumber,
+    })) {
+      if (value) {
+        qb.andWhere(`medicine.${field} ILIKE :${field}`, {
+          [field]: `%${value}%`,
+        });
+      }
+    }
+
+    if (isActive !== undefined) {
+      qb.andWhere('medicine.isActive = :isActive', { isActive: isActive === true || isActive === 'true' as any });
+    }
+
+    if (lowStock !== undefined) {
+      const lowStockFilter = lowStock === true || lowStock === 'true' as any;
+      qb.having(
+        lowStockFilter
+          ? 'COALESCE(SUM(inventory.quantity), 0) <= medicine.minStockLevel'
+          : 'COALESCE(SUM(inventory.quantity), 0) > medicine.minStockLevel',
+      );
+    }
+
+    const count = await qb
+      .clone()
+      .select('medicine.id')
+      .groupBy('medicine.id')
+      .getRawMany();
+
     const result = await qb
       .select([
         'medicine.id AS id',
@@ -80,7 +118,7 @@ export class MedicinesService {
       .take(limitNumber)
       .getRawMany();
 
-    const total = Number(result[0]?.total ?? 0);
+    const total = count.length;
 
     return {
       data: result,
@@ -194,32 +232,28 @@ export class MedicinesService {
       throw new BadRequestException('File Excel không có dữ liệu thuốc');
     }
 
-    await this.medicineRepo.manager.transaction(async (manager) => {
-      const repo = manager.getRepository(Medicine);
-      const existingMedicines = await repo.find({
-        where: medicines.map(({ name }) => ({ name })),
-      });
-      if (existingMedicines.length) {
-        throw new BadRequestException(
-          `Các thuốc đã tồn tại: ${existingMedicines.map(({ name }) => name).join(', ')}`,
-        );
-      }
+await this.medicineRepo.manager.transaction(async (manager) => {
+  const repo = manager.getRepository(Medicine);
 
-      const existingRegistrations = await repo.find({
-        where: medicines
-          .filter(({ registrationNumber }) => registrationNumber)
-          .map(({ registrationNumber }) => ({ registrationNumber })),
-      });
-      if (existingRegistrations.length) {
-        throw new BadRequestException(
-          `Các số đăng ký đã tồn tại: ${existingRegistrations
-            .map(({ registrationNumber }) => registrationNumber)
-            .join(', ')}`,
-        );
-      }
-
-      await repo.save(repo.create(medicines));
+  for (const medicineDto of medicines) {
+    const existingMedicine = await repo.findOne({
+      where: {
+        name: medicineDto.name,
+      },
     });
+
+    if (existingMedicine) {
+      const medicine = await repo.preload({
+        id: existingMedicine.id,
+        ...medicineDto,
+      });
+
+      await repo.save(medicine!);
+    } else {
+      await repo.save(repo.create(medicineDto));
+    }
+  }
+});
 
     return {
       imported: medicines.length,

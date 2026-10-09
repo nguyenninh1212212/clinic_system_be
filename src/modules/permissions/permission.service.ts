@@ -1,10 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { ILike, Repository } from 'typeorm';
 import { UserRole } from '../../core/enums/commom.enum';
 import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
-import { CreatePermissionDto } from './dto/permission.dto';
+import { CreatePermissionDto, PermissionQueryDto } from './dto/permission.dto';
 import { Permission, PermissionAction, ResourceType } from './entities/permission.entity';
 
 @Injectable()
@@ -32,8 +32,15 @@ export class PermissionService {
     return hasPermission;
   }
 
-  async findAllForTransferComponent() {
+  async findAllForTransferComponent(query: PermissionQueryDto = {}) {
     const permissions = await this.permissionRepository.find({
+      where: query.search
+        ? [
+            { ...(query.resource && { resource: query.resource }), ...(query.action && { action: query.action }), permissionCode: ILike(`%${query.search}%`) },
+            { ...(query.resource && { resource: query.resource }), ...(query.action && { action: query.action }), permissionName: ILike(`%${query.search}%`) },
+            { ...(query.resource && { resource: query.resource }), ...(query.action && { action: query.action }), description: ILike(`%${query.search}%`) },
+          ]
+        : { ...(query.resource && { resource: query.resource }), ...(query.action && { action: query.action }) },
       select: {
         id: true,
         permissionCode: true,

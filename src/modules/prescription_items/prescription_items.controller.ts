@@ -12,8 +12,12 @@ export class PrescriptionItemsController {
   }
 
   @Get()
-  findByPrescription(@Query('prescriptionId') prescriptionId: string) {
-    return this.prescriptionItemsService.findByPrescriptionId(prescriptionId);
+  findByPrescription(
+    @Query('prescriptionId') prescriptionId: string,
+    @Query('medicineId') medicineId?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.prescriptionItemsService.findByPrescriptionId(prescriptionId, { medicineId, search });
   }
 
   @Get(':id')

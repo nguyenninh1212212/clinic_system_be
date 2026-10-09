@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { ILike, Repository } from 'typeorm';
 import { PrescriptionItem } from './entities/prescription_item.entity';
 import { Prescription } from '../prescriptions/entities/prescription.entity';
 import { CreatePrescriptionItemDto, UpdatePrescriptionItemDto } from './dto/create-prescription_item.dto';
@@ -16,9 +16,14 @@ export class PrescriptionItemsService {
     private readonly notificationGateway: NotificationGatewayService,
   ) {}
 
-  async findByPrescriptionId(prescriptionId: string) {
+  async findByPrescriptionId(prescriptionId: string, query: { medicineId?: string; search?: string } = {}) {
     return this.itemRepo.find({
-      where: { prescriptionId },
+      where: query.search
+        ? [
+            { prescriptionId, ...(query.medicineId && { medicineId: query.medicineId }), medicine: { name: ILike(`%${query.search}%`) } },
+            { prescriptionId, ...(query.medicineId && { medicineId: query.medicineId }), medicine: { genericName: ILike(`%${query.search}%`) } },
+          ]
+        : { prescriptionId, ...(query.medicineId && { medicineId: query.medicineId }) },
       select: {
         id: true,
         prescriptionId: true,

@@ -27,6 +27,9 @@ export class StockTransactionQueryDto {
   @ApiPropertyOptional({ default: 10 }) @Type(() => Number) limit?: number = 10;
   @ApiPropertyOptional() inventoryId?: string;
   @ApiPropertyOptional({ enum: StockTransactionType }) transactionType?: StockTransactionType;
+  @ApiPropertyOptional() referenceId?: string;
+  @ApiPropertyOptional() quantity?: number;
+  @ApiPropertyOptional() note?: string;
   @ApiPropertyOptional({ example: '2026-09-01' }) dateFrom?: string;
   @ApiPropertyOptional({ example: '2026-09-30' }) dateTo?: string;
 }

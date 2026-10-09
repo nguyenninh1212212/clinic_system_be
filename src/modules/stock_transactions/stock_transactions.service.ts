@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
+import { Between, ILike, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import { StockTransaction } from './entities/stock_transaction.entity';
 import { CreateStockTransactionDto, StockTransactionQueryDto } from './dto/create-stock_transaction.dto';
 
@@ -12,11 +12,14 @@ export class StockTransactionsService {
   ) { }
 
   async findAll(query: StockTransactionQueryDto) {
-    const { page = 1, limit = 10, inventoryId, transactionType, dateFrom, dateTo } = query;
+    const { page = 1, limit = 10, inventoryId, transactionType, referenceId, quantity, note, dateFrom, dateTo } = query;
 
     const where: Record<string, any> = {};
     if (inventoryId) where.inventoryId = inventoryId;
     if (transactionType) where.transactionType = transactionType;
+    if (referenceId) where.referenceId = referenceId;
+    if (quantity !== undefined) where.quantity = quantity;
+    if (note) where.note = ILike(`%${note}%`);
     if (dateFrom && dateTo) {
       where.transactedAt = Between(new Date(dateFrom), new Date(dateTo + 'T23:59:59Z'));
     } else if (dateFrom) {

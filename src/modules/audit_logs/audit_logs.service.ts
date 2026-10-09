@@ -12,12 +12,13 @@ export class AuditLogsService {
   ) {}
 
   async findAll(query: AuditLogQueryDto) {
-    const { page = 1, limit = 20, userId, action, entityName, dateFrom, dateTo } = query;
+    const { page = 1, limit = 20, userId, action, entityName, entityId, dateFrom, dateTo } = query;
 
     const where: Record<string, any> = {};
     if (userId) where.userId = userId;
     if (action) where.action = action;
     if (entityName) where.entityName = entityName;
+    if (entityId) where.entityId = entityId;
     if (dateFrom && dateTo) {
       where.createdAt = Between(new Date(dateFrom), new Date(dateTo + 'T23:59:59Z'));
     } else if (dateFrom) {

@@ -12,10 +12,17 @@ export class SpecialtiesService {
   ) { }
 
   async findAll(query: SpecialtyQueryDto) {
-    const { page = 1, limit = 10, search } = query;
+    const { page = 1, limit = 10, search, isActive } = query;
+
+    const activeFilter = isActive === undefined ? {} : { isActive: isActive === true || isActive === 'true' as any };
 
     const [data, total] = await this.specialtyRepo.findAndCount({
-      where: search ? { name: ILike(`%${search}%`) } : {},
+      where: search
+        ? [
+            { name: ILike(`%${search}%`), ...activeFilter },
+            { description: ILike(`%${search}%`), ...activeFilter },
+          ]
+        : activeFilter,
       select: {
         id: true,
         name: true,

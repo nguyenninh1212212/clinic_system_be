@@ -43,5 +43,7 @@ export class QueryPrescriptionDto extends BaseQuery {
   @IsOptional()
   @IsString()
   issuedAt?: string;
+  @IsOptional() @IsUUID() examinationId?: string;
+  @IsOptional() @IsDateString() validUntil?: string;
 
 }

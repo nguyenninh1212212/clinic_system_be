@@ -1,6 +1,7 @@
 import { Controller, Get, Param, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { JwtGuard } from 'src/core/guards/jwt.guard';
 import { NotificationsService } from './notifications.service';
+import { NotificationQueryDto } from './dto/notification.dto';
 
 @Controller('notifications')
 export class NotificationsController {
@@ -8,11 +9,8 @@ export class NotificationsController {
 
   @UseGuards(JwtGuard)
   @Get()
-  async getNotifications(@Req() req, @Query('page') page: string = '1', @Query('limit') limit: string = '5') {
-    const pageNum = parseInt(page, 10);
-    const limitNum = parseInt(limit, 10);
-
-    return this.notificationsService.getNotifications(req.user.id, pageNum, limitNum);
+  async getNotifications(@Req() req, @Query() query: NotificationQueryDto) {
+    return this.notificationsService.getNotifications(req.user.id, query);
   }
   @UseGuards(JwtGuard)
   @Put('/:id/read')

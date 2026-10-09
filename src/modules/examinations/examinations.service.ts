@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, IsNull, Not, Repository } from 'typeorm';
+import { Between, FindOptionsWhere, ILike, IsNull, Not, Repository } from 'typeorm';
 import { Examination } from './entities/examination.entity';
 import {
   CreateExaminationDto,
@@ -20,11 +20,22 @@ export class ExaminationsService {
   ) { }
 
   async findAll(query: QueryExaminationDto) {
-    const { doctorId, limit, page, isExist } = query
+    const { doctorId, appointmentId, icd10Code, diagnosis, dateFrom, dateTo, limit, page, isExist } = query
     const pageNumber = Number(page);
     const limitNumber = Number(limit);
     const where: FindOptionsWhere<Examination> = {
       ...(doctorId ? { doctorId } : {}),
+      ...(appointmentId ? { appointmentId } : {}),
+      ...(icd10Code ? { icd10Code: ILike(`%${icd10Code}%`) } : {}),
+      ...(diagnosis ? { diagnosis: ILike(`%${diagnosis}%`) } : {}),
+      ...(dateFrom || dateTo
+        ? {
+          examinedAt: Between(
+            dateFrom ? new Date(dateFrom) : new Date(0),
+            dateTo ? new Date(`${dateTo}T23:59:59.999`) : new Date('9999-12-31'),
+          ),
+        }
+        : {}),
       ...(isExist !== undefined
         ? {
           prescription: {

@@ -27,6 +27,7 @@ export interface IUserPaginationFilter {
   search?: string;
   role?: string;
   departmentId?: number;
+  positionId?: number;
   isActive?: boolean;
 }
 

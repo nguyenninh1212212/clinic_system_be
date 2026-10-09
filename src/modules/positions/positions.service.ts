@@ -46,7 +46,7 @@ export class PositionsService {
     const where: Record<string, any> = {};
     if (level !== undefined) where.level = level;
     if (departmentId !== undefined) where.departmentId = departmentId;
-    if (isActive !== undefined) where.isActive = isActive;
+    if (isActive !== undefined) where.isActive = isActive === true || isActive === 'true' as any;
 
     // Search theo positionCode hoặc positionTitle: tạo mảng OR conditions
     const whereConditions = search
@@ -86,9 +86,21 @@ export class PositionsService {
   /**
    * Lấy tất cả vị trí đang hoạt động (dùng cho dropdown/select).
    */
-  async findAllActive(): Promise<IPosition[]> {
+  async findAllActive(query: PositionQueryDto = {}): Promise<IPosition[]> {
+    const { search, level, departmentId } = query;
+    const where = {
+      isActive: true,
+      ...(level !== undefined && { level }),
+      ...(departmentId !== undefined && { departmentId }),
+    };
     const positions = await this.positionRepository.find({
-      where: { isActive: true },
+      where: search
+        ? [
+            { ...where, positionCode: ILike(`%${search}%`) },
+            { ...where, positionTitle: ILike(`%${search}%`) },
+            { ...where, description: ILike(`%${search}%`) },
+          ]
+        : where,
       select: {
         id: true,
         positionCode: true,

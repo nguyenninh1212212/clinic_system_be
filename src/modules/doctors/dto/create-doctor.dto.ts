@@ -31,4 +31,7 @@ export class DoctorQueryDto {
   @ApiPropertyOptional() search?: string;
   @ApiPropertyOptional() specialtyId?: number;
   @ApiPropertyOptional({ enum: DoctorDegree }) degree?: DoctorDegree;
+  @ApiPropertyOptional() licenseNumber?: string;
+  @ApiPropertyOptional() yearsOfExperience?: number;
+  @ApiPropertyOptional() isActive?: boolean;
 }

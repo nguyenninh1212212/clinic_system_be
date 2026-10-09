@@ -6,13 +6,14 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { ILike } from 'typeorm';
 import { UserPatientAccess } from './entities/user-patient-access.entity';
 import { Patient } from '../patients/entities/patient.entity';
 import {
   PatientRelationship,
   UserRole,
 } from 'src/core/enums/commom.enum';
-import { GrantAccessDto, UpdateAccessDto } from './dto/user-patient-access.dto';
+import { GrantAccessDto, MyPatientsQueryDto, UpdateAccessDto } from './dto/user-patient-access.dto';
 
 @Injectable()
 export class UserPatientAccessService {
@@ -26,9 +27,19 @@ export class UserPatientAccessService {
 
   async findMyPatients(
     userId: string,
+    query: MyPatientsQueryDto = {},
   ) {
     return this.accessRepo.find({
-      where: { createdBy: userId },
+      where: query.search
+        ? [
+            { createdBy: userId, ...(query.relationship && { relationship: query.relationship }), ...(query.isLegalGuardian !== undefined && { isLegalGuardian: query.isLegalGuardian === true || query.isLegalGuardian === 'true' as any }), patient: { fullName: ILike(`%${query.search}%`) } },
+            { createdBy: userId, ...(query.relationship && { relationship: query.relationship }), ...(query.isLegalGuardian !== undefined && { isLegalGuardian: query.isLegalGuardian === true || query.isLegalGuardian === 'true' as any }), patient: { patientCode: ILike(`%${query.search}%`) } },
+          ]
+        : {
+            createdBy: userId,
+            ...(query.relationship && { relationship: query.relationship }),
+            ...(query.isLegalGuardian !== undefined && { isLegalGuardian: query.isLegalGuardian === true || query.isLegalGuardian === 'true' as any }),
+          },
       select: {
         id: true,
         patientId: true,
@@ -52,9 +63,18 @@ export class UserPatientAccessService {
    * Lấy danh sách User đang có quyền truy cập vào một hồ sơ bệnh nhân.
    * Dành cho chính chủ hoặc nhân viên y tế xem ai đang quản lý hồ sơ.
    */
-  async findAccessorsOfPatient(patientId: string) {
+  async findAccessorsOfPatient(patientId: string, query: MyPatientsQueryDto = {}) {
     return this.accessRepo.find({
-      where: { patientId },
+      where: query.search
+        ? [
+            { patientId, ...(query.relationship && { relationship: query.relationship }), ...(query.isLegalGuardian !== undefined && { isLegalGuardian: query.isLegalGuardian === true || query.isLegalGuardian === 'true' as any }), user: { fullName: ILike(`%${query.search}%`) } },
+            { patientId, ...(query.relationship && { relationship: query.relationship }), ...(query.isLegalGuardian !== undefined && { isLegalGuardian: query.isLegalGuardian === true || query.isLegalGuardian === 'true' as any }), user: { email: ILike(`%${query.search}%`) } },
+          ]
+        : {
+            patientId,
+            ...(query.relationship && { relationship: query.relationship }),
+            ...(query.isLegalGuardian !== undefined && { isLegalGuardian: query.isLegalGuardian === true || query.isLegalGuardian === 'true' as any }),
+          },
       select: {
         id: true,
         patientId: true,

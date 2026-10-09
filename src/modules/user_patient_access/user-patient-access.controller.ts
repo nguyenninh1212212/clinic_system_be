@@ -47,7 +47,7 @@ export class UserPatientAccessController {
     @CurrentUser('id') userId: string,
     @Query() query: MyPatientsQueryDto,
   ) {
-    const data = await this.accessService.findMyPatients(userId);
+    const data = await this.accessService.findMyPatients(userId, query);
     return AppResponse.ok(data, 'Lấy danh sách hồ sơ quản lý thành công');
   }
 
@@ -59,8 +59,11 @@ export class UserPatientAccessController {
   @Roles(UserRole.USER, UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
   @ApiParam({ name: 'patientId' })
   @ApiOperation({ summary: 'Danh sách người có quyền truy cập hồ sơ bệnh nhân' })
-  async getAccessorsOfPatient(@Param('patientId', ParseUUIDPipe) patientId: string) {
-    const data = await this.accessService.findAccessorsOfPatient(patientId);
+  async getAccessorsOfPatient(
+    @Param('patientId', ParseUUIDPipe) patientId: string,
+    @Query() query: MyPatientsQueryDto,
+  ) {
+    const data = await this.accessService.findAccessorsOfPatient(patientId, query);
     return AppResponse.ok(data);
   }
 
