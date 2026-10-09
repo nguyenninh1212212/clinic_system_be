@@ -31,23 +31,8 @@ export class DoctorsService {
     if (search) {
       const qb = this.doctorRepo
         .createQueryBuilder('doctor')
-        .leftJoin('doctor.user', 'user')
-        .leftJoin('doctor.specialty', 'specialty')
-        .addSelect([
-          'doctor.id',
-          'doctor.userId',
-          'doctor.specialtyId',
-          'doctor.licenseNumber',
-          'doctor.bio',
-          'doctor.degree',
-          'doctor.yearsOfExperience',
-          'user.id',
-          'user.fullName',
-          'user.avatar',
-          'specialty.id',
-          'specialty.name',
-          'specialty.iconUrl',
-        ])
+        .leftJoinAndSelect('doctor.user', 'user')
+        .leftJoinAndSelect('doctor.specialty', 'specialty')
         .andWhere(
           '(LOWER(user.fullName) LIKE :s OR LOWER(doctor.licenseNumber) LIKE :s)',
           { s: `%${search.toLowerCase()}%` },
