@@ -16,7 +16,7 @@ export class PrescriptionsService {
   ) { }
 
   async findAll(query: QueryPrescriptionDto) {
-    const { limit, page, issuedAt, pharmacyStatus, examinationId, validUntil } = query
+    const { limit, page, issuedAt, pharmacyStatus, examinationId, validUntil, patientId } = query
     const pageNumber = Number(page);
     const limitNumber = Number(limit);
     const startOfDay = new Date(`${issuedAt}T00:00:00`);
@@ -24,6 +24,11 @@ export class PrescriptionsService {
     const where: FindOptionsWhere<Prescription> = {
       ...(pharmacyStatus ? { pharmacyStatus } : {}),
       ...(examinationId ? { examinationId } : {}),
+      ...(patientId ? {
+        examination: {
+          appointment: { patientId:patientId }
+        }
+      } : {}),
       ...(issuedAt
         ? {
           issuedAt: Between(startOfDay, endOfDay),
@@ -61,7 +66,6 @@ export class PrescriptionsService {
           diagnosis: true,
           icd10Code: true,
           examinedAt: true,
-
           appointment: {
             patient: {
               id: true,
@@ -198,6 +202,7 @@ export class PrescriptionsService {
 
     return prescription;
   }
+
 
   async findByExaminationId(examinationId: string) {
     return this.prescriptionRepo.findOne({

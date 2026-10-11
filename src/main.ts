@@ -1,9 +1,13 @@
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { RABBITMQ_QUEUES } from './core/rabbitmq/rabbitmq.constants';
+import { getRabbitMQConsumerConfig } from './core/rabbitmq/rabbitmq.config';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  app.connectMicroservice(getRabbitMQConsumerConfig(RABBITMQ_QUEUES.APPOINTMENT));
+  await app.startAllMicroservices();
 
   const swaggerConfig = new DocumentBuilder()
     .setTitle('Clinic Management System API')

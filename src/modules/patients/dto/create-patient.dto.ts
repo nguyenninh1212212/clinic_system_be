@@ -77,6 +77,12 @@ export class PatientQueryDto {
   @ApiPropertyOptional({ description: 'Tìm theo tên, SĐT, CCCD, mã bệnh nhân, mã BHYT' })
   search?: string;
 
+  @ApiPropertyOptional({ description: 'Tìm theo tên, SĐT' })
+  phoneNumber?: string;
+
+  @ApiPropertyOptional({ description: 'Tìm theo tên, CCCD' })
+  identityNumber?: string;
+
   @ApiPropertyOptional({ enum: Gender })
   gender?: Gender;
   @ApiPropertyOptional() isActive?: boolean;

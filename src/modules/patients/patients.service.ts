@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, IsNull, Not, Or, Repository } from 'typeorm';
+import { FindOptionsRelations, FindOptionsWhere, ILike, IsNull, Not, Or, Repository } from 'typeorm';
 import { Patient } from './entities/patient.entity';
 import {
   CreatePatientDto,
@@ -21,31 +21,41 @@ export class PatientsService {
     @InjectRepository(Patient)
     private readonly patientRepo: Repository<Patient>,
     private readonly cache: CacheHelper,
-  ) {}
+  ) { }
 
   async findAll(query: PatientQueryDto) {
-    const { page = 1, limit = 10, search, gender, isActive, patientCode } = query;
+    const { page = 1, limit = 10, search, gender, isActive, patientCode, identityNumber, phoneNumber } = query;
 
-    const cacheKey = `list:${JSON.stringify({ page, limit, search, gender, isActive, patientCode })}`;
+    const cacheKey = `list:${JSON.stringify({
+      page,
+      limit,
+      search,
+      gender,
+      isActive,
+      patientCode,
+      phoneNumber,
+      identityNumber,
+    })}`;
 
     return this.cache.getOrSet(
       cacheKey,
       async () => {
-        const exactFilters = {
+        const filters: FindOptionsWhere<Patient> = {
           ...(gender && { gender }),
           ...(isActive !== undefined && { isActive: isActive === true || isActive === 'true' as any }),
           ...(patientCode && { patientCode: ILike(`%${patientCode}%`) }),
+          ...(phoneNumber && { phone: ILike(`%${phoneNumber}%`) }),
+          ...(identityNumber && { identityNumber: ILike(`%${identityNumber}%`) }),
         };
-        const where: any[] = search
+        const where: FindOptionsWhere<Patient>[] = search
           ? [
-              { fullName: ILike(`%${search}%`), ...exactFilters },
-              { phone: ILike(`%${search}%`), ...exactFilters },
-              { identityNumber: ILike(`%${search}%`), ...exactFilters },
-              { patientCode: ILike(`%${search}%`), ...exactFilters },
-              { insuranceCode: ILike(`%${search}%`), ...exactFilters },
+              { ...filters, fullName: ILike(`%${search}%`) },
+              { ...filters, phone: ILike(`%${search}%`) },
+              { ...filters, identityNumber: ILike(`%${search}%`) },
+              { ...filters, patientCode: ILike(`%${search}%`) },
+              { ...filters, insuranceCode: ILike(`%${search}%`) },
             ]
-          : [exactFilters];
-
+          : [filters];
         const [data, total] = await this.patientRepo.findAndCount({
           where,
           select: {
