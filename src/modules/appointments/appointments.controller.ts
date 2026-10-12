@@ -74,7 +74,7 @@ async create(
       ...createAppointmentDto,
       bookingType,
     },
-    bookedByUserId: isStaff ? null : currentUserId,
+    bookedByUserId: currentUserId,
   };
 
   this.rabbitMQService.emit(

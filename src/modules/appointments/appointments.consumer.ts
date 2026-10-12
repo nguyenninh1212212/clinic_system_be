@@ -13,17 +13,17 @@ export class AppointmentsConsumer {
     @Payload()
     payload: {
       appointmentDto: CreateAppointmentDto;
-      bookedByUserId?: string | null;
+      bookedByUserId: string ;
     },
     @Ctx() context: RmqContext,
   ) {
     const channel = context.getChannelRef();
     const message = context.getMessage();
-
+    
     try {
       const data = await this.appointmentsService.create(
         payload.appointmentDto,
-        payload.bookedByUserId ?? undefined,
+        payload.bookedByUserId!,
       );
 
       channel.ack(message);

@@ -1,21 +1,12 @@
+
 import { Module } from '@nestjs/common';
-import { JwtModule } from '@nestjs/jwt';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { NotificationsGateway } from './notifications.gateway';
+
+import { WebSocketModule } from '../websocket/websocket.module';
 import { NotificationGatewayService } from './notifications.service';
 
 @Module({
-  imports: [
-    JwtModule.registerAsync({
-      imports: [ConfigModule],
-      useFactory: async (configService: ConfigService) => ({
-        secret: configService.get<string>('JWT_SECRET'),
-        signOptions: { expiresIn: '30m' },
-      }),
-      inject: [ConfigService],
-    }),
-  ],
-  providers: [NotificationsGateway, NotificationGatewayService],
+  imports: [WebSocketModule],
+  providers: [NotificationGatewayService],
   exports: [NotificationGatewayService],
 })
-export class NotificationGatewayModule { }
+export class NotificationsModule {}

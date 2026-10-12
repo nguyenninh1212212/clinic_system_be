@@ -16,6 +16,7 @@ import { AppointmentStatus, BookingType } from 'src/core/enums/commom.enum';
 import { ExaminationsService } from '../examinations/examinations.service';
 import { DoctorShift } from '../doctors/entities/doctor-shift.entity';
 import dayjs from 'dayjs';
+import { AppointmentsService as AppointmentsServiceGateway } from 'src/gateway/appointments/appointments.service';
 
 const VALID_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   [AppointmentStatus.PENDING]: [
@@ -46,150 +47,159 @@ export class AppointmentsService {
     @InjectRepository(DoctorShift)
     private readonly shiftRepo: Repository<DoctorShift>,
     private readonly examinationServ: ExaminationsService,
+    private readonly appointmentServiceGateway: AppointmentsServiceGateway,
   ) {}
 
- async findAll(query: AppointmentQueryDto) {
-  const { page = 1, limit = 10, patientId, doctorId, status, date, bookedByUserId, dateFrom, dateTo } = query;
+  async findAll(query: AppointmentQueryDto) {
+    const {
+      page = 1,
+      limit = 10,
+      patientId,
+      doctorId,
+      status,
+      date,
+      bookedByUserId,
+      dateFrom,
+      dateTo,
+    } = query;
 
-  const where: FindOptionsWhere<Appointment> = {};
+    const where: FindOptionsWhere<Appointment> = {};
 
-  if (patientId) where.patientId = patientId;
-  if (doctorId) where.doctorId = doctorId;
-  if (status) where.status = status;
-  if (bookedByUserId) where.bookedByUserId = bookedByUserId;
+    if (patientId) where.patientId = patientId;
+    if (doctorId) where.doctorId = doctorId;
+    if (status) where.status = status;
+    if (bookedByUserId) where.bookedByUserId = bookedByUserId;
 
-  if (date) {
-    where.appointmentDate = Between(
-      dayjs(date).startOf('day').toDate(),
-      dayjs(date).endOf('day').toDate(),
-    );
-  } else if (dateFrom || dateTo) {
-    where.appointmentDate = Between(
-      dateFrom ? dayjs(dateFrom).startOf('day').toDate() : new Date(0),
-      dateTo ? dayjs(dateTo).endOf('day').toDate() : new Date('9999-12-31'),
-    );
-  }
+    if (date) {
+      where.appointmentDate = Between(
+        dayjs(date).startOf('day').toDate(),
+        dayjs(date).endOf('day').toDate(),
+      );
+    } else if (dateFrom || dateTo) {
+      where.appointmentDate = Between(
+        dateFrom ? dayjs(dateFrom).startOf('day').toDate() : new Date(0),
+        dateTo ? dayjs(dateTo).endOf('day').toDate() : new Date('9999-12-31'),
+      );
+    }
 
-  const [data, total] = await this.appointmentRepo.findAndCount({
-    where,
+    const [data, total] = await this.appointmentRepo.findAndCount({
+      where,
 
-    select: {
-      id: true,
-      patientId: true,
-      doctorId: true,
-      appointmentDate: true,
-      status: true,
-      notes: true,
-      queueNumber: true,
-      patient: {
+      select: {
         id: true,
-        fullName: true,
-        dateOfBirth: true,
-        gender: true,
-        phone: true,
-      },
-      doctor: {
-        id: true,
-        licenseNumber: true,
-        degree: true,
-        yearsOfExperience: true,
-        user: {
+        patientId: true,
+        doctorId: true,
+        appointmentDate: true,
+        status: true,
+        notes: true,
+        queueNumber: true,
+        patient: {
           id: true,
           fullName: true,
-          avatar: true,
+          dateOfBirth: true,
+          gender: true,
+          phone: true,
+        },
+        doctor: {
+          id: true,
+          licenseNumber: true,
+          degree: true,
+          yearsOfExperience: true,
+          user: {
+            id: true,
+            fullName: true,
+            avatar: true,
+          },
         },
       },
-    },
-    relations: {
-      patient: true,
-      doctor: {
-        user: true,
-      },
-    },
-
-    order: {
-      appointmentDate: 'DESC',
-    },
-
-    skip: (+page - 1) * +limit,
-    take: +limit,
-  });
-
-  return {
-    data,
-    pagination: {
-      page: +page,
-      limit: +limit,
-      total,
-      totalPages: Math.ceil(total / +limit),
-    },
-  };
-}
-
-async findById(id: string) {
-  const appointment = await this.appointmentRepo.findOne({
-    where: { id },
-
-    select: {
-      id: true,
-      patientId: true,
-      doctorId: true,
-      appointmentDate: true,
-      status: true,
-      notes: true,
-      queueNumber: true,
-
-      patient: {
-        id: true,
-        fullName: true,
-        dateOfBirth: true,
-        gender: true,
-        phone: true,
-        address: true,
-        email: true,
-      },
-
-      doctor: {
-        id: true,
-        licenseNumber: true,
-        degree: true,
-        yearsOfExperience: true,
-
-        user: {
-          id: true,
-          fullName: true,
-          avatar: true,
+      relations: {
+        patient: true,
+        doctor: {
+          user: true,
         },
       },
 
-      triageResult: true,
-      examination: true,
-    },
-
-    relations: {
-      patient: true,
-      doctor: {
-        user: true,
+      order: {
+        appointmentDate: 'DESC',
       },
-      triageResult: true,
-      examination: true,
-    },
-  });
 
-  if (!appointment) {
-    throw new NotFoundException(
-      `Không tìm thấy cuộc hẹn ID: ${id}`,
-    );
+      skip: (+page - 1) * +limit,
+      take: +limit,
+    });
+
+    return {
+      data,
+      pagination: {
+        page: +page,
+        limit: +limit,
+        total,
+        totalPages: Math.ceil(total / +limit),
+      },
+    };
   }
 
-  return appointment;
-}
+  async findById(id: string) {
+    const appointment = await this.appointmentRepo.findOne({
+      where: { id },
+
+      select: {
+        id: true,
+        patientId: true,
+        doctorId: true,
+        appointmentDate: true,
+        status: true,
+        notes: true,
+        queueNumber: true,
+
+        patient: {
+          id: true,
+          fullName: true,
+          dateOfBirth: true,
+          gender: true,
+          phone: true,
+          address: true,
+          email: true,
+        },
+
+        doctor: {
+          id: true,
+          licenseNumber: true,
+          degree: true,
+          yearsOfExperience: true,
+
+          user: {
+            id: true,
+            fullName: true,
+            avatar: true,
+          },
+        },
+
+        triageResult: true,
+        examination: true,
+      },
+
+      relations: {
+        patient: true,
+        doctor: {
+          user: true,
+        },
+        triageResult: true,
+        examination: true,
+      },
+    });
+
+    if (!appointment) {
+      throw new NotFoundException(`Không tìm thấy cuộc hẹn ID: ${id}`);
+    }
+
+    return appointment;
+  }
 
   async findExamination(id: string) {
     return await this.examinationServ.findByAppointmentId(id);
   }
 
-  async create(dto: CreateAppointmentDto, bookedByUserId?: string) {
+  async create(dto: CreateAppointmentDto, bookedByUserId: string) {
     const appointmentDate = new Date(dto.appointmentDate);
     await this.validateSchedule(dto.doctorId, appointmentDate);
     let bookingType: BookingType = BookingType.RECEPTION_WALK_IN;
@@ -209,11 +219,26 @@ async findById(id: string) {
         bookingType,
       }),
     );
-    return this.findById(saved.id);
+
+    if (bookedByUserId) {
+      this.appointmentServiceGateway.notifyBookingConfirmed(
+        bookedByUserId,
+        saved,
+      );
+    }
   }
 
   async findByBookerUserId(bookedByUserId: string, query: AppointmentQueryDto) {
-    const { page = 1, limit = 10, status, patientId, doctorId, date, dateFrom, dateTo } = query;
+    const {
+      page = 1,
+      limit = 10,
+      status,
+      patientId,
+      doctorId,
+      date,
+      dateFrom,
+      dateTo,
+    } = query;
     const where: FindOptionsWhere<Appointment> = { bookedByUserId };
     if (status) where.status = status;
     if (patientId) where.patientId = patientId;
@@ -252,7 +277,12 @@ async findById(id: string) {
 
     return {
       data,
-      pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) },
+      pagination: {
+        page: +page,
+        limit: +limit,
+        total,
+        totalPages: Math.ceil(total / +limit),
+      },
     };
   }
 

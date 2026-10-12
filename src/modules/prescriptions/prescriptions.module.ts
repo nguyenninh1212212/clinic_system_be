@@ -5,10 +5,10 @@ import { PrescriptionsService } from './prescriptions.service';
 import { PrescriptionsController } from './prescriptions.controller';
 import { Prescription } from './entities/prescription.entity';
 import { PrescriptionItemsModule } from '../prescription_items/prescription_items.module';
-import { NotificationGatewayModule } from '../../gateway/notifications/notifications.module';
+import { NotificationsModule } from 'src/gateway/notifications/notifications.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Prescription]), PrescriptionItemsModule, NotificationGatewayModule],
+  imports: [TypeOrmModule.forFeature([Prescription]),PrescriptionItemsModule, NotificationsModule],
   controllers: [PrescriptionsController],
   providers: [PrescriptionsService, JwtService],
   exports: [PrescriptionsService],

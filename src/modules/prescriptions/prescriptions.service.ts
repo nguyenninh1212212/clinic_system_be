@@ -67,6 +67,7 @@ export class PrescriptionsService {
           icd10Code: true,
           examinedAt: true,
           appointment: {
+            id:true,
             patient: {
               id: true,
               fullName: true,
