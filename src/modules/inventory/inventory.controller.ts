@@ -24,6 +24,11 @@ import { UpdateInventoryDto } from './dto/update-inventory.dto';
 export class InventoryController {
   constructor(private readonly inventoryService: InventoryService) { }
 
+  @Get('charts')
+  async getChartData() {
+    return this.inventoryService.getChartData();
+  }
+
   @Post()
   create(@Body() createInventoryDto: CreateInventoryDto) {
     return this.inventoryService.create(createInventoryDto);

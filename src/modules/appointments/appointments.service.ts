@@ -17,6 +17,9 @@ import { ExaminationsService } from '../examinations/examinations.service';
 import { DoctorShift } from '../doctors/entities/doctor-shift.entity';
 import dayjs from 'dayjs';
 import { AppointmentsService as AppointmentsServiceGateway } from 'src/gateway/appointments/appointments.service';
+import { RabbitMQService } from 'src/core/rabbitmq/rabbitmq.service';
+import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
+import { AppointmentChartQueryDto } from './dto/appointment-chart-query.dto';
 
 const VALID_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   [AppointmentStatus.PENDING]: [
@@ -48,6 +51,7 @@ export class AppointmentsService {
     private readonly shiftRepo: Repository<DoctorShift>,
     private readonly examinationServ: ExaminationsService,
     private readonly appointmentServiceGateway: AppointmentsServiceGateway,
+    private readonly rabbitMQService: RabbitMQService,
   ) {}
 
   async findAll(query: AppointmentQueryDto) {
@@ -199,6 +203,80 @@ export class AppointmentsService {
     return await this.examinationServ.findByAppointmentId(id);
   }
 
+  async getChartData(query: AppointmentChartQueryDto) {
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const dateFrom = query.dateFrom ?? `${today.slice(0, 7)}-01`;
+    const dateTo = query.dateTo ?? today;
+
+    if (dateFrom > dateTo) {
+      throw new BadRequestException('dateFrom phải nhỏ hơn hoặc bằng dateTo');
+    }
+
+    const baseQuery = this.appointmentRepo
+      .createQueryBuilder('appointment')
+      .where(
+        "DATE(appointment.appointment_date AT TIME ZONE 'Asia/Ho_Chi_Minh') >= CAST(:dateFrom AS date)",
+        { dateFrom },
+      )
+      .andWhere(
+        "DATE(appointment.appointment_date AT TIME ZONE 'Asia/Ho_Chi_Minh') <= CAST(:dateTo AS date)",
+        { dateTo },
+      );
+    if (query.doctorId) {
+      baseQuery.andWhere('appointment.doctor_id = :doctorId', {
+        doctorId: query.doctorId,
+      });
+    }
+
+    const statusCounts = await baseQuery
+      .clone()
+      .select('appointment.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .groupBy('appointment.status')
+      .getRawMany<{ status: AppointmentStatus; count: string }>();
+    const dailyCounts = await baseQuery
+      .clone()
+      .select(
+        "TO_CHAR(DATE(appointment.appointment_date AT TIME ZONE 'Asia/Ho_Chi_Minh'), 'YYYY-MM-DD')",
+        'date',
+      )
+      .addSelect('COUNT(*)', 'count')
+      .groupBy('date')
+      .orderBy('date', 'ASC')
+      .getRawMany<{ date: string; count: string }>();
+
+    const statusMap = new Map(
+      statusCounts.map(({ status, count }) => [status, Number(count)]),
+    );
+    const dailyMap = new Map(
+      dailyCounts.map(({ date, count }) => [date, Number(count)]),
+    );
+    const byDate: Array<{ date: string; count: number }> = [];
+    let cursor = dayjs(dateFrom);
+    while (cursor.format('YYYY-MM-DD') <= dateTo) {
+      const date = cursor.format('YYYY-MM-DD');
+      byDate.push({ date, count: dailyMap.get(date) ?? 0 });
+      cursor = cursor.add(1, 'day');
+    }
+
+    const byStatus = Object.values(AppointmentStatus).map((status) => ({
+      status,
+      count: statusMap.get(status) ?? 0,
+    }));
+
+    return {
+      period: { dateFrom, dateTo },
+      total: byStatus.reduce((sum, item) => sum + item.count, 0),
+      byStatus,
+      byDate,
+    };
+  }
+
   async create(dto: CreateAppointmentDto, bookedByUserId: string) {
     const appointmentDate = new Date(dto.appointmentDate);
     await this.validateSchedule(dto.doctorId, appointmentDate);
@@ -220,12 +298,15 @@ export class AppointmentsService {
       }),
     );
 
+    this.scheduleAutoCancel(saved.id, saved.appointmentDate);
+
     if (bookedByUserId) {
       this.appointmentServiceGateway.notifyBookingConfirmed(
         bookedByUserId,
         saved,
       );
     }
+    return saved;
   }
 
   async findByBookerUserId(bookedByUserId: string, query: AppointmentQueryDto) {
@@ -309,7 +390,42 @@ export class AppointmentsService {
       ...(dto.appointmentDate ? { appointmentDate } : {}),
     };
     await this.appointmentRepo.update(id, updateData as any);
+    if (dto.appointmentDate) {
+      this.scheduleAutoCancel(id, appointmentDate);
+    }
     return this.findById(id);
+  }
+
+  /** Runs from a delayed RabbitMQ message when the 30-minute slot has elapsed. */
+  async autoCancelExpired(
+    appointmentId: string,
+    expectedAppointmentDate: string,
+  ): Promise<boolean> {
+    const expectedDate = new Date(expectedAppointmentDate);
+    if (Number.isNaN(expectedDate.getTime())) return false;
+
+    const result = await this.appointmentRepo
+      .createQueryBuilder()
+      .update(Appointment)
+      .set({ status: AppointmentStatus.CANCELLED })
+      .where('id = :appointmentId', { appointmentId })
+      .andWhere('appointment_date = :expectedDate', { expectedDate })
+      .andWhere('status IN (:...statuses)', {
+        statuses: [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED],
+      })
+      .execute();
+
+    return (result.affected ?? 0) > 0;
+  }
+
+  private scheduleAutoCancel(appointmentId: string, appointmentDate: Date) {
+    const expiresAt = appointmentDate.getTime() + 30 * 60 * 1000;
+    const delayMs = Math.max(0, expiresAt - Date.now());
+    this.rabbitMQService.emitWithDelay(
+      RABBITMQ_PATTERNS.APPOINTMENT.AUTO_CANCEL_EXPIRED,
+      { appointmentId, expectedAppointmentDate: appointmentDate.toISOString() },
+      delayMs,
+    );
   }
 
   async updateStatus(id: string, dto: UpdateAppointmentStatusDto) {

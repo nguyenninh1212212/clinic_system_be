@@ -38,6 +38,70 @@ export class InventoryService {
     private readonly medicineRepo: Repository<Medicine>,
   ) {}
 
+  async getChartData() {
+    const [summary, medicineRows] = await Promise.all([
+      this.inventoryRepo
+        .createQueryBuilder('inventory')
+        .select('COUNT(*)', 'batches')
+        .addSelect('COALESCE(SUM(inventory.quantity), 0)', 'quantity')
+        .addSelect(
+          'COALESCE(SUM(inventory.quantity * inventory.unit_cost), 0)',
+          'stockValue',
+        )
+        .addSelect(
+          'COUNT(*) FILTER (WHERE inventory.expiry_date < CURRENT_DATE)',
+          'expiredBatches',
+        )
+        .addSelect(
+          'COUNT(*) FILTER (WHERE inventory.expiry_date >= CURRENT_DATE AND inventory.expiry_date <= CURRENT_DATE + 30)',
+          'expiringWithin30Days',
+        )
+        .getRawOne<{
+          batches: string;
+          quantity: string;
+          stockValue: string;
+          expiredBatches: string;
+          expiringWithin30Days: string;
+        }>(),
+      this.inventoryRepo
+        .createQueryBuilder('inventory')
+        .innerJoin('inventory.medicine', 'medicine')
+        .select('inventory.medicine_id', 'medicineId')
+        .addSelect('medicine.name', 'medicineName')
+        .addSelect('SUM(inventory.quantity)', 'quantity')
+        .addSelect(
+          'SUM(inventory.quantity * inventory.unit_cost)',
+          'stockValue',
+        )
+        .groupBy('inventory.medicine_id')
+        .addGroupBy('medicine.name')
+        .orderBy('SUM(inventory.quantity)', 'ASC')
+        .limit(10)
+        .getRawMany<{
+          medicineId: string;
+          medicineName: string;
+          quantity: string;
+          stockValue: string;
+        }>(),
+    ]);
+
+    return {
+      summary: {
+        batches: Number(summary?.batches ?? 0),
+        quantity: Number(summary?.quantity ?? 0),
+        stockValue: Number(summary?.stockValue ?? 0),
+        expiredBatches: Number(summary?.expiredBatches ?? 0),
+        expiringWithin30Days: Number(summary?.expiringWithin30Days ?? 0),
+      },
+      lowestStockByMedicine: medicineRows.map((row) => ({
+        medicineId: row.medicineId,
+        medicineName: row.medicineName,
+        quantity: Number(row.quantity),
+        stockValue: Number(row.stockValue),
+      })),
+    };
+  }
+
   async findAll(query: InventoryQueryDto) {
     const { page = 1, limit = 10, medicineId, batchNumber, warehouseLocation, expiryFrom, expiryTo, quantity, expiringSoon, lowStock } = query;
 

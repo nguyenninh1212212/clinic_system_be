@@ -3,6 +3,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Between, ILike, Repository } from 'typeorm';
 import { TriageResult } from './entities/triage_result.entity';
 import { CreateTriageResultDto, TriageQueryDto, UpdateTriageResultDto } from './dto/create-triage_result.dto';
+import { TriageLevel } from 'src/core/enums/commom.enum';
+import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
+import { fillDailyChart, resolveChartDateRange } from 'src/core/utils/chart.utils';
 
 @Injectable()
 export class TriageResultsService {
@@ -10,6 +13,55 @@ export class TriageResultsService {
     @InjectRepository(TriageResult)
     private readonly triageRepo: Repository<TriageResult>,
   ) { }
+
+  async getChartData(query: ChartQueryDto) {
+    const { dateFrom, dateTo } = resolveChartDateRange(query);
+    const baseQuery = this.triageRepo
+      .createQueryBuilder('triage')
+      .where(
+        "DATE(triage.triaged_at AT TIME ZONE 'Asia/Ho_Chi_Minh') >= CAST(:dateFrom AS date)",
+        { dateFrom },
+      )
+      .andWhere(
+        "DATE(triage.triaged_at AT TIME ZONE 'Asia/Ho_Chi_Minh') <= CAST(:dateTo AS date)",
+        { dateTo },
+      );
+    const [levelCounts, dailyCounts, total] = await Promise.all([
+      baseQuery
+        .clone()
+        .select('triage.triage_level', 'level')
+        .addSelect('COUNT(*)', 'count')
+        .groupBy('triage.triage_level')
+        .getRawMany<{ level: TriageLevel; count: string }>(),
+      baseQuery
+        .clone()
+        .select(
+          "TO_CHAR(DATE(triage.triaged_at AT TIME ZONE 'Asia/Ho_Chi_Minh'), 'YYYY-MM-DD')",
+          'date',
+        )
+        .addSelect('COUNT(*)', 'count')
+        .groupBy('date')
+        .orderBy('date', 'ASC')
+        .getRawMany<{ date: string; count: string }>(),
+      baseQuery.clone().getCount(),
+    ]);
+    const levelMap = new Map(
+      levelCounts.map(({ level, count }) => [level, Number(count)]),
+    );
+    const dailyMap = new Map(
+      dailyCounts.map(({ date, count }) => [date, Number(count)]),
+    );
+
+    return {
+      period: { dateFrom, dateTo },
+      total,
+      byTriageLevel: Object.values(TriageLevel).map((level) => ({
+        level,
+        count: levelMap.get(level) ?? 0,
+      })),
+      byDate: fillDailyChart(dateFrom, dateTo, dailyMap),
+    };
+  }
 
   async findAll(query: TriageQueryDto = new TriageQueryDto()) {
     const { page = 1, limit = 10, appointmentId, triageLevel, chiefComplaint, dateFrom, dateTo } = query;

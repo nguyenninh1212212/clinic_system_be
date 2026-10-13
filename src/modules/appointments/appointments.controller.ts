@@ -30,6 +30,7 @@ import { Roles } from 'src/core/decorators/roles.decorator';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
 import { RabbitMQService } from 'src/core/rabbitmq/rabbitmq.service';
+import { AppointmentChartQueryDto } from './dto/appointment-chart-query.dto';
 
 @ApiTags('Appointments')
 @ApiBearerAuth()
@@ -98,6 +99,13 @@ async create(
   @ApiOperation({ summary: 'Danh sách lịch hẹn' })
   async findAll(@Query() query: AppointmentQueryDto) {
     return await this.appointmentsService.findAll(query);
+  }
+
+  @Get('charts')
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
+  @ApiOperation({ summary: 'Dữ liệu biểu đồ thống kê lịch hẹn' })
+  async getChartData(@Query() query: AppointmentChartQueryDto) {
+    return AppResponse.ok(await this.appointmentsService.getChartData(query));
   }
 
   @Get('my-bookings')

@@ -3,6 +3,9 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Between, ILike, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
 import { StockTransaction } from './entities/stock_transaction.entity';
 import { CreateStockTransactionDto, StockTransactionQueryDto } from './dto/create-stock_transaction.dto';
+import { StockTransactionType } from 'src/core/enums/commom.enum';
+import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
+import { fillDailyChart, resolveChartDateRange } from 'src/core/utils/chart.utils';
 
 @Injectable()
 export class StockTransactionsService {
@@ -10,6 +13,58 @@ export class StockTransactionsService {
     @InjectRepository(StockTransaction)
     private readonly txRepo: Repository<StockTransaction>,
   ) { }
+
+  async getChartData(query: ChartQueryDto) {
+    const { dateFrom, dateTo } = resolveChartDateRange(query);
+    const baseQuery = this.txRepo
+      .createQueryBuilder('transaction')
+      .where(
+        "DATE(transaction.transacted_at AT TIME ZONE 'Asia/Ho_Chi_Minh') >= CAST(:dateFrom AS date)",
+        { dateFrom },
+      )
+      .andWhere(
+        "DATE(transaction.transacted_at AT TIME ZONE 'Asia/Ho_Chi_Minh') <= CAST(:dateTo AS date)",
+        { dateTo },
+      );
+    const [typeCounts, dailyCounts, total] = await Promise.all([
+      baseQuery
+        .clone()
+        .select('transaction.transaction_type', 'type')
+        .addSelect('COUNT(*)', 'count')
+        .addSelect('COALESCE(SUM(transaction.quantity), 0)', 'quantity')
+        .groupBy('transaction.transaction_type')
+        .getRawMany<{ type: StockTransactionType; count: string; quantity: string }>(),
+      baseQuery
+        .clone()
+        .select(
+          "TO_CHAR(DATE(transaction.transacted_at AT TIME ZONE 'Asia/Ho_Chi_Minh'), 'YYYY-MM-DD')",
+          'date',
+        )
+        .addSelect('COUNT(*)', 'count')
+        .addSelect('COALESCE(SUM(transaction.quantity), 0)', 'quantity')
+        .groupBy('date')
+        .orderBy('date', 'ASC')
+        .getRawMany<{ date: string; count: string; quantity: string }>(),
+      baseQuery.clone().getCount(),
+    ]);
+    const typeMap = new Map(typeCounts.map((row) => [row.type, row]));
+    const dailyMap = new Map(dailyCounts.map((row) => [row.date, Number(row.count)]));
+    const quantityMap = new Map(dailyCounts.map((row) => [row.date, Number(row.quantity)]));
+
+    return {
+      period: { dateFrom, dateTo },
+      totalTransactions: total,
+      byType: Object.values(StockTransactionType).map((type) => ({
+        type,
+        count: Number(typeMap.get(type)?.count ?? 0),
+        quantity: Number(typeMap.get(type)?.quantity ?? 0),
+      })),
+      byDate: fillDailyChart(dateFrom, dateTo, dailyMap).map((item) => ({
+        ...item,
+        quantity: quantityMap.get(item.date) ?? 0,
+      })),
+    };
+  }
 
   async findAll(query: StockTransactionQueryDto) {
     const { page = 1, limit = 10, inventoryId, transactionType, referenceId, quantity, note, dateFrom, dateTo } = query;

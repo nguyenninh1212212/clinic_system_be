@@ -11,6 +11,8 @@ import {
   QueryExaminationDto,
   UpdateExaminationDto,
 } from './dto/create-examination.dto';
+import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
+import { fillDailyChart, resolveChartDateRange } from 'src/core/utils/chart.utils';
 
 @Injectable()
 export class ExaminationsService {
@@ -103,6 +105,58 @@ export class ExaminationsService {
         total,
         totalPages: Math.ceil(total / limitNumber),
       },
+    };
+  }
+
+  async getChartData(query: ChartQueryDto) {
+    const { dateFrom, dateTo } = resolveChartDateRange(query);
+    const baseQuery = this.examinationRepo
+      .createQueryBuilder('examination')
+      .where(
+        "DATE(examination.examined_at AT TIME ZONE 'Asia/Ho_Chi_Minh') >= CAST(:dateFrom AS date)",
+        { dateFrom },
+      )
+      .andWhere(
+        "DATE(examination.examined_at AT TIME ZONE 'Asia/Ho_Chi_Minh') <= CAST(:dateTo AS date)",
+        { dateTo },
+      );
+    const [dailyCounts, doctorCounts, total] = await Promise.all([
+      baseQuery
+        .clone()
+        .select(
+          "TO_CHAR(DATE(examination.examined_at AT TIME ZONE 'Asia/Ho_Chi_Minh'), 'YYYY-MM-DD')",
+          'date',
+        )
+        .addSelect('COUNT(*)', 'count')
+        .groupBy('date')
+        .orderBy('date', 'ASC')
+        .getRawMany<{ date: string; count: string }>(),
+      baseQuery
+        .clone()
+        .leftJoin('examination.doctor', 'doctor')
+        .leftJoin('doctor.user', 'user')
+        .select('examination.doctor_id', 'doctorId')
+        .addSelect('user.full_name', 'doctorName')
+        .addSelect('COUNT(*)', 'count')
+        .groupBy('examination.doctor_id')
+        .addGroupBy('user.full_name')
+        .orderBy('COUNT(*)', 'DESC')
+        .getRawMany<{ doctorId: string; doctorName: string; count: string }>(),
+      baseQuery.clone().getCount(),
+    ]);
+    const dailyMap = new Map(
+      dailyCounts.map(({ date, count }) => [date, Number(count)]),
+    );
+
+    return {
+      period: { dateFrom, dateTo },
+      total,
+      byDate: fillDailyChart(dateFrom, dateTo, dailyMap),
+      byDoctor: doctorCounts.map(({ doctorId, doctorName, count }) => ({
+        doctorId,
+        doctorName,
+        count: Number(count),
+      })),
     };
   }
 

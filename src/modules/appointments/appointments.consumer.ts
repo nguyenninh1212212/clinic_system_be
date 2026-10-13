@@ -19,7 +19,6 @@ export class AppointmentsConsumer {
   ) {
     const channel = context.getChannelRef();
     const message = context.getMessage();
-    
     try {
       const data = await this.appointmentsService.create(
         payload.appointmentDto,
@@ -28,6 +27,27 @@ export class AppointmentsConsumer {
 
       channel.ack(message);
       return data;
+    } catch (error) {
+      channel.nack(message, false, true);
+      throw error;
+    }
+  }
+
+  @EventPattern(RABBITMQ_PATTERNS.APPOINTMENT.AUTO_CANCEL_EXPIRED)
+  async handleAutoCancelExpired(
+    @Payload()
+    payload: { appointmentId: string; expectedAppointmentDate: string },
+    @Ctx() context: RmqContext,
+  ) {
+    const channel = context.getChannelRef();
+    const message = context.getMessage();
+
+    try {
+      await this.appointmentsService.autoCancelExpired(
+        payload.appointmentId,
+        payload.expectedAppointmentDate,
+      );
+      channel.ack(message);
     } catch (error) {
       channel.nack(message, false, true);
       throw error;

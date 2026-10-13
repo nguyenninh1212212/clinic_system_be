@@ -1,6 +1,8 @@
 import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
 import { PrescriptionsService } from './prescriptions.service';
 import { CreatePrescriptionDto, QueryPrescriptionDto, UpdatePrescriptionDto } from './dto/create-prescription.dto';
+import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
+import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 
 @Controller('prescriptions')
 export class PrescriptionsController {
@@ -16,6 +18,13 @@ export class PrescriptionsController {
     @Query() query : QueryPrescriptionDto
   ) {
     return this.prescriptionsService.findAll(query);
+  }
+
+  @Get('charts')
+  getChartData(@Query() query: ChartQueryDto) {
+    return this.prescriptionsService.getChartData(query).then((data) =>
+      AppResponse.ok(data),
+    );
   }
 
   @Get(':id')

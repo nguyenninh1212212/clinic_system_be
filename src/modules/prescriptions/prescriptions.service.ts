@@ -5,6 +5,9 @@ import { Prescription } from './entities/prescription.entity';
 import { CreatePrescriptionDto, QueryPrescriptionDto, UpdatePrescriptionDto } from './dto/create-prescription.dto';
 import { PrescriptionItemsService } from '../prescription_items/prescription_items.service';
 import { NotificationGatewayService } from '../../gateway/notifications/notifications.service';
+import { PharmacyPrescriptionStatus } from 'src/core/enums/commom.enum';
+import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
+import { fillDailyChart, resolveChartDateRange } from 'src/core/utils/chart.utils';
 
 @Injectable()
 export class PrescriptionsService {
@@ -114,6 +117,56 @@ export class PrescriptionsService {
       },
     };
   }
+
+  async getChartData(query: ChartQueryDto) {
+    const { dateFrom, dateTo } = resolveChartDateRange(query);
+    const baseQuery = this.prescriptionRepo
+      .createQueryBuilder('prescription')
+      .where(
+        "DATE(prescription.issued_at AT TIME ZONE 'Asia/Ho_Chi_Minh') >= CAST(:dateFrom AS date)",
+        { dateFrom },
+      )
+      .andWhere(
+        "DATE(prescription.issued_at AT TIME ZONE 'Asia/Ho_Chi_Minh') <= CAST(:dateTo AS date)",
+        { dateTo },
+      );
+    const [statusCounts, dailyCounts, totalRaw] = await Promise.all([
+      baseQuery
+        .clone()
+        .select('prescription.pharmacy_status', 'status')
+        .addSelect('COUNT(*)', 'count')
+        .groupBy('prescription.pharmacy_status')
+        .getRawMany<{ status: PharmacyPrescriptionStatus; count: string }>(),
+      baseQuery
+        .clone()
+        .select(
+          "TO_CHAR(DATE(prescription.issued_at AT TIME ZONE 'Asia/Ho_Chi_Minh'), 'YYYY-MM-DD')",
+          'date',
+        )
+        .addSelect('COUNT(*)', 'count')
+        .groupBy('date')
+        .orderBy('date', 'ASC')
+        .getRawMany<{ date: string; count: string }>(),
+      baseQuery.clone().getCount(),
+    ]);
+    const statusMap = new Map(
+      statusCounts.map(({ status, count }) => [status, Number(count)]),
+    );
+    const dailyMap = new Map(
+      dailyCounts.map(({ date, count }) => [date, Number(count)]),
+    );
+
+    return {
+      period: { dateFrom, dateTo },
+      total: totalRaw,
+      byPharmacyStatus: Object.values(PharmacyPrescriptionStatus).map((status) => ({
+        status,
+        count: statusMap.get(status) ?? 0,
+      })),
+      byDate: fillDailyChart(dateFrom, dateTo, dailyMap),
+    };
+  }
+
   async create(dto: CreatePrescriptionDto) {
     const saved = await this.prescriptionRepo.save(
       this.prescriptionRepo.create({

@@ -15,6 +15,8 @@ import { ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CreateInvoiceDto, InvoiceQueryDto } from './dto/invoice.dto';
 import { InvoicesService } from './invoices.service';
+import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
+import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 
 @ApiTags('Invoices')
 @Controller('invoices')
@@ -30,6 +32,11 @@ export class InvoicesController {
   @Get()
   findAll(@Query() query: InvoiceQueryDto) {
     return this.invoicesService.findAll(query);
+  }
+
+  @Get('charts')
+  async getChartData(@Query() query: ChartQueryDto) {
+    return AppResponse.ok(await this.invoicesService.getChartData(query));
   }
 
   @Get('export')

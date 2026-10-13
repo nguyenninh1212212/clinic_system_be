@@ -8,6 +8,8 @@ import { Patient } from '../patients/entities/patient.entity';
 import { CreateInvoiceDto, InvoiceQueryDto } from './dto/invoice.dto';
 import { InvoiceItem } from './entities/invoice-item.entity';
 import { Invoice } from './entities/invoice.entity';
+import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
+import { fillDailyChart, resolveChartDateRange } from 'src/core/utils/chart.utils';
 
 interface ImportInvoiceRow {
   invoiceNumber: string;
@@ -33,6 +35,54 @@ export class InvoicesService {
     @InjectRepository(Medicine) private readonly medicineRepo: Repository<Medicine>,
     @InjectRepository(Patient) private readonly patientRepo: Repository<Patient>,
   ) {}
+
+  async getChartData(query: ChartQueryDto) {
+    const { dateFrom, dateTo } = resolveChartDateRange(query);
+    const baseQuery = this.invoiceRepo
+      .createQueryBuilder('invoice')
+      .where(
+        "DATE(invoice.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh') >= CAST(:dateFrom AS date)",
+        { dateFrom },
+      )
+      .andWhere(
+        "DATE(invoice.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh') <= CAST(:dateTo AS date)",
+        { dateTo },
+      );
+    const [dailyCounts, totals] = await Promise.all([
+      baseQuery
+        .clone()
+        .select(
+          "TO_CHAR(DATE(invoice.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh'), 'YYYY-MM-DD')",
+          'date',
+        )
+        .addSelect('COUNT(*)', 'count')
+        .addSelect('COALESCE(SUM(invoice.total_amount), 0)', 'amount')
+        .groupBy('date')
+        .orderBy('date', 'ASC')
+        .getRawMany<{ date: string; count: string; amount: string }>(),
+      baseQuery
+        .clone()
+        .select('COUNT(*)', 'count')
+        .addSelect('COALESCE(SUM(invoice.total_amount), 0)', 'amount')
+        .getRawOne<{ count: string; amount: string }>(),
+    ]);
+    const dailyMap = new Map(
+      dailyCounts.map(({ date, count }) => [date, Number(count)]),
+    );
+    const amountMap = new Map(
+      dailyCounts.map(({ date, amount }) => [date, Number(amount)]),
+    );
+
+    return {
+      period: { dateFrom, dateTo },
+      totalInvoices: Number(totals?.count ?? 0),
+      totalAmount: Number(totals?.amount ?? 0),
+      byDate: fillDailyChart(dateFrom, dateTo, dailyMap).map((item) => ({
+        ...item,
+        amount: amountMap.get(item.date) ?? 0,
+      })),
+    };
+  }
 
   async create(dto: CreateInvoiceDto) {
     const invoice = await this.buildInvoice(dto);

@@ -2,6 +2,8 @@ import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestj
 import { TriageResultsService } from './triage_results.service';
 import { CreateTriageResultDto, TriageQueryDto } from './dto/create-triage_result.dto';
 import { UpdateTriageResultDto } from './dto/update-triage_result.dto';
+import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
+import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 
 @Controller('triage-results')
 export class TriageResultsController {
@@ -15,6 +17,11 @@ export class TriageResultsController {
   @Get()
   findAll(@Query() query: TriageQueryDto) {
     return this.triageResultsService.findAll(query);
+  }
+
+  @Get('charts')
+  async getChartData(@Query() query: ChartQueryDto) {
+    return AppResponse.ok(await this.triageResultsService.getChartData(query));
   }
 
   @Get(':id')

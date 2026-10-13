@@ -1,6 +1,8 @@
 import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
 import { ExaminationsService } from './examinations.service';
 import { CreateExaminationDto, QueryExaminationDto, UpdateExaminationDto } from './dto/create-examination.dto';
+import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
+import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 
 @Controller('examinations')
 export class ExaminationsController {
@@ -16,6 +18,11 @@ export class ExaminationsController {
     @Query() query : QueryExaminationDto
   ) {
     return this.examinationsService.findAll(query);
+  }
+
+  @Get('charts')
+  async getChartData(@Query() query: ChartQueryDto) {
+    return AppResponse.ok(await this.examinationsService.getChartData(query));
   }
 
   @Get(':id')
