@@ -4,7 +4,9 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  JoinColumn,
   ManyToOne,
+  OneToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
@@ -18,15 +20,21 @@ export enum AuditAction {
 }
 
 @Entity('audit_logs')
-export class AuditLog extends BaseEntity {
+export class AuditLog {
   @PrimaryGeneratedColumn('increment')
   id: number;
 
   @Column({ type: 'enum', enum: AuditAction })
   action: AuditAction;
 
+  @Column({ name: 'user_id', nullable: true })
+  userId: string;
+
   @Column({ name: 'entity_name' })
   entityName: string;
+
+  @Column({ name: 'entity_id', nullable: true })
+  entityId: string;
 
   @Column({ type: 'jsonb', name: 'old_value', nullable: true })
   oldValue: Record<string, any>;
@@ -40,5 +48,7 @@ export class AuditLog extends BaseEntity {
   @Column({ nullable: true, type: 'text' })
   userAgent: string;
 
-
+  @OneToOne(() => User, { eager: false })
+  @JoinColumn({ name: 'user_id' })
+  user: User;
 }

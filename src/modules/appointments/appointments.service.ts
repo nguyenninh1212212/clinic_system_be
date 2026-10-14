@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, FindOptionsWhere, Repository } from 'typeorm';
+import { Between, FindOptionsWhere, ILike, Repository } from 'typeorm';
 import { Appointment } from './entities/appointment.entity';
 import {
   AppointmentQueryDto,
@@ -58,8 +58,10 @@ export class AppointmentsService {
     const {
       page = 1,
       limit = 10,
-      patientId,
-      doctorId,
+      doctorName,
+      fullName,
+      licenseNumber,
+      yearsOfExperience,
       status,
       date,
       bookedByUserId,
@@ -67,10 +69,13 @@ export class AppointmentsService {
       dateTo,
     } = query;
 
-    const where: FindOptionsWhere<Appointment> = {};
+    const where: FindOptionsWhere<Appointment> = {
+      ...(licenseNumber ? {doctor :{licenseNumber}}:{}),
+      ...(yearsOfExperience ? {doctor :{yearsOfExperience}}:{}),
+    };
 
-    if (patientId) where.patientId = patientId;
-    if (doctorId) where.doctorId = doctorId;
+    if (fullName) where.patient = { fullName:ILike(`${fullName}`) };
+    if (doctorName) where.doctor = { user: { fullName: ILike(`${doctorName}`) } };
     if (status) where.status = status;
     if (bookedByUserId) where.bookedByUserId = bookedByUserId;
 
@@ -314,16 +319,20 @@ export class AppointmentsService {
       page = 1,
       limit = 10,
       status,
-      patientId,
-      doctorId,
       date,
       dateFrom,
+      doctorName,
+      fullName,
+      licenseNumber,
+      yearsOfExperience,
       dateTo,
     } = query;
-    const where: FindOptionsWhere<Appointment> = { bookedByUserId };
+    const where: FindOptionsWhere<Appointment> = {
+      bookedByUserId,
+      ...(doctorName ? { doctor: { user: { fullName: ILike(`%${doctorName}%`)} } } : {}),
+     ...(fullName ? { patient: { fullName: ILike(`%${fullName}%`) } } : {}),
+    };
     if (status) where.status = status;
-    if (patientId) where.patientId = patientId;
-    if (doctorId) where.doctorId = doctorId;
     if (date) {
       where.appointmentDate = Between(
         dayjs(date).startOf('day').toDate(),

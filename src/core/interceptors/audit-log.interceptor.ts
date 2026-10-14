@@ -1,0 +1,75 @@
+import {
+  CallHandler,
+  ExecutionContext,
+  Injectable,
+  NestInterceptor,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { from, Observable, mergeMap } from 'rxjs';
+import { AuditLogsService } from 'src/modules/audit_logs/audit_logs.service';
+import { AuditAction } from 'src/modules/audit_logs/entities/audit_log.entity';
+import { RequestContext } from 'nestjs-request-context';
+import { AUDIT_LOG_ENTITY_KEY } from '../decorators/audit-log.decorator';
+
+const ACTION_BY_METHOD: Record<string, AuditAction | undefined> = {
+  POST: AuditAction.CREATE,
+  PUT: AuditAction.UPDATE,
+  PATCH: AuditAction.UPDATE,
+  DELETE: AuditAction.DELETE,
+};
+
+@Injectable()
+export class AuditLogInterceptor implements NestInterceptor {
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly auditLogsService: AuditLogsService,
+  ) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const request = context.switchToHttp().getRequest();
+    const entityName = this.reflector.get<string>(
+      AUDIT_LOG_ENTITY_KEY,
+      context.getHandler(),
+    );
+    const action = ACTION_BY_METHOD[request.method];
+
+    if (!entityName || !action) return next.handle();
+
+    return next.handle().pipe(
+      mergeMap((result) =>
+        from(
+          this.auditLogsService
+            .log({
+              userId:
+                request.user?.id ??
+                request.currentUserId ??
+                RequestContext.currentContext?.req?.currentUserId,
+              action,
+              entityName,
+              entityId:
+                request.params?.id ??
+                (result?.id === undefined ? undefined : String(result.id)),
+              oldValue: action === AuditAction.DELETE ? result : undefined,
+              newValue:
+                action === AuditAction.DELETE
+                  ? undefined
+                  : result ?? request.body,
+              ipAddress: this.getIpAddress(request),
+              userAgent: Array.isArray(request.headers?.['user-agent'])
+                ? request.headers['user-agent'][0]
+                : request.headers?.['user-agent'],
+            })
+            .then(() => result),
+        ),
+      ),
+    );
+  }
+
+  private getIpAddress(request: any): string | undefined {
+    const forwardedFor = request.headers?.['x-forwarded-for'];
+    if (Array.isArray(forwardedFor)) {
+      return forwardedFor[0]?.split(',')[0]?.trim() ?? request.ip;
+    }
+    return forwardedFor?.split(',')[0]?.trim() ?? request.ip;
+  }
+}

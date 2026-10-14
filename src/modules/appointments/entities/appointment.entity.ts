@@ -66,22 +66,16 @@ export class Appointment extends BaseEntity {
 
   @ManyToOne(() => Patient, (patient) => patient.appointments, {
     eager: false,
-    nullable: false,
   })
   @JoinColumn({ name: 'patient_id' })
   patient: Patient;
 
-  /**
-   * Người đặt lịch hộ (có thể khác patient).
-   * Nullable vì walk-in tại quầy không có tài khoản user gắn với booking.
-   */
   @ManyToOne(() => User, { nullable: true, eager: false, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'booked_by_user_id' })
   bookedByUser: User;
 
   @ManyToOne(() => Doctor, (doctor) => doctor.appointments, {
     eager: false,
-    nullable: true,
   })
   @JoinColumn({ name: 'doctor_id' })
   doctor: Doctor;

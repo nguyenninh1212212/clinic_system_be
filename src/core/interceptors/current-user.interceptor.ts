@@ -14,8 +14,13 @@ export class CurrentUserInterceptor implements NestInterceptor {
     next: CallHandler<any>,
   ): Observable<any> {
     const req = context.switchToHttp().getRequest();
-    if (req.user && req.user.id) {
-      RequestContext.currentContext.req.currentUserId = req.user.id;
+    const currentUserId = req.user?.id;
+    const requestContext = RequestContext.currentContext?.req;
+    if (currentUserId) {
+      req.currentUserId = currentUserId;
+    }
+    if (currentUserId && requestContext) {
+      requestContext.currentUserId = currentUserId;
     }
     return next.handle();
   }

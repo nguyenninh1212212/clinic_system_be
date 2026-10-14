@@ -16,11 +16,9 @@ export class BaseEntitySubscriber
     dataSource.subscribers.push(this);
   }
 
-  listenTo() {
-    return BaseEntity;
-  }
-
   beforeInsert(event: InsertEvent<BaseEntity>) {
+    if (!this.isBaseEntity(event.metadata.target)) return;
+
     const currentUserId = RequestContext.currentContext?.req?.currentUserId;
     if (currentUserId) {
       event.entity.createdBy = currentUserId;
@@ -29,9 +27,18 @@ export class BaseEntitySubscriber
   }
 
   beforeUpdate(event: UpdateEvent<BaseEntity>) {
+    if (!this.isBaseEntity(event.metadata.target)) return;
+
     const currentUserId = RequestContext.currentContext?.req?.currentUserId;
     if (currentUserId && event.entity) {
       event.entity.updatedBy = currentUserId;
     }
+  }
+
+  private isBaseEntity(target: Function | string): boolean {
+    return (
+      typeof target === 'function' &&
+      (target === BaseEntity || target.prototype instanceof BaseEntity)
+    );
   }
 }

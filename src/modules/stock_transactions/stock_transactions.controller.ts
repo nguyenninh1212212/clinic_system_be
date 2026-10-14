@@ -1,14 +1,18 @@
-import { Controller, Get, Post, Body, Param, Delete, Query } from '@nestjs/common';
+import { Controller, Get, Post, Body, Param, Delete, Query, UseGuards } from '@nestjs/common';
 import { StockTransactionsService } from './stock_transactions.service';
 import { CreateStockTransactionDto, StockTransactionQueryDto } from './dto/create-stock_transaction.dto';
 import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
+import { AuditLog } from 'src/core/decorators/audit-log.decorator';
+import { JwtGuard } from 'src/core/guards/jwt.guard';
 
 @Controller('stock-transactions')
 export class StockTransactionsController {
   constructor(private readonly stockTransactionsService: StockTransactionsService) { }
 
   @Post()
+  @UseGuards(JwtGuard)
+  @AuditLog('stock_transactions')
   create(@Body() createStockTransactionDto: CreateStockTransactionDto) {
     return this.stockTransactionsService.create(createStockTransactionDto);
   }
@@ -29,6 +33,8 @@ export class StockTransactionsController {
   }
 
   @Delete(':id')
+  @UseGuards(JwtGuard)
+  @AuditLog('stock_transactions')
   remove(@Param('id') id: number) {
     return this.stockTransactionsService.remove(id);
   }

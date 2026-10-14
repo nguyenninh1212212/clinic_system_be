@@ -71,8 +71,10 @@ export class UpdateAppointmentStatusDto {
 export class AppointmentQueryDto {
   @ApiPropertyOptional({ default: 1 }) page?: number = 1;
   @ApiPropertyOptional({ default: 10 }) limit?: number = 10;
-  @ApiPropertyOptional() patientId?: string;
-  @ApiPropertyOptional() doctorId?: string;
+  @ApiPropertyOptional() fullName?: string;
+  @ApiPropertyOptional() doctorName?: string;
+  @ApiPropertyOptional() yearsOfExperience?: number;
+  @ApiPropertyOptional() licenseNumber?: string;
   @ApiPropertyOptional({ enum: AppointmentStatus }) status?: AppointmentStatus;
   @ApiPropertyOptional({ example: '2026-09-25' }) date?: string;
   @ApiPropertyOptional({ description: 'Lọc theo người đặt lịch hộ' }) bookedByUserId?: string;

@@ -1,10 +1,12 @@
 import { Logger, Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DATABASE_ENTITIES } from './config/database-entities';
 import { DataSource } from 'typeorm';
+import { RequestContextModule } from 'nestjs-request-context';
 
 import { RedisModule } from './core/cache/redis-cache.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -28,6 +30,9 @@ import { AuditLogsModule } from './modules/audit_logs/audit_logs.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
 import { UserPatientAccessModule } from './modules/user_patient_access/user-patient-access.module';
+import { CurrentUserInterceptor } from './core/interceptors/current-user.interceptor';
+import { AuditLogInterceptor } from './core/interceptors/audit-log.interceptor';
+import { BaseEntitySubscriber } from './core/base/base.entity.subscriber';
 
 const logger = new Logger('Database');
 
@@ -36,6 +41,7 @@ const logger = new Logger('Database');
     ConfigModule.forRoot({
       isGlobal: true,
     }),
+    RequestContextModule,
     RedisModule,
 
     // Auth & Core
@@ -105,6 +111,7 @@ const logger = new Logger('Database');
         }
 
         const dataSource = await new DataSource(options).initialize();
+        new BaseEntitySubscriber(dataSource);
 
         logger.log('Connected to DB Postgres');
 
@@ -114,6 +121,16 @@ const logger = new Logger('Database');
   ],
 
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: CurrentUserInterceptor,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: AuditLogInterceptor,
+    },
+  ],
 })
 export class AppModule { }
