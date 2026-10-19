@@ -33,6 +33,9 @@ export class User extends BaseEntity {
   @Column({ name: 'full_name' })
   fullName: string;
 
+  @Column({ name: 'phone', unique: true })
+  phone: string;
+
   @Column({ type: 'enum', enum: UserRole, default: UserRole.USER })
   role: UserRole;
 
@@ -71,5 +74,4 @@ export class User extends BaseEntity {
     cascade: true,
   })
   providers: UserProvider[];
-
 }

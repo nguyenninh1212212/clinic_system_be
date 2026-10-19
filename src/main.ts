@@ -20,7 +20,7 @@ async function bootstrap() {
   const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('docs', app, swaggerDocument);
   app.enableCors({
-    origin: 'http://localhost:3000',
+    origin: ['http://localhost:3000','http://localhost:3001'],
     credentials: true,  
   });
   await app.listen(process.env.PORT ?? 8000);

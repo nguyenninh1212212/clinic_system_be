@@ -11,6 +11,7 @@ import {
   Post,
   Put,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -33,6 +34,7 @@ import {
 import { PatientsService } from './patients.service';
 import { EventPattern, Payload, Ctx, RmqContext } from '@nestjs/microservices';
 import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
+import { JwtPayloadDto } from '../auth/dto/jwt.dto';
 
 @ApiTags('Patients')
 @ApiBearerAuth()
@@ -76,11 +78,23 @@ export class PatientsController {
   }
 
   @Post()
-  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF)
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.USER)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Đăng ký bệnh nhân mới' })
   async create(@Body() dto: CreatePatientDto) {
     const data = await this.patientsService.create(dto);
+    return AppResponse.created(data, 'Đăng ký bệnh nhân thành công');
+  }
+
+  @Post('me')
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.USER)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Đăng ký bệnh nhân mới' })
+  async createByMySelf(
+    @Body() dto: CreatePatientDto,
+    @Req() payload: { user: JwtPayloadDto },
+  ) {
+    const data = await this.patientsService.createMySelft(dto, payload.user.id);
     return AppResponse.created(data, 'Đăng ký bệnh nhân thành công');
   }
 
@@ -93,6 +107,18 @@ export class PatientsController {
     @Body() dto: UpdatePatientDto,
   ) {
     const data = await this.patientsService.update(id, dto);
+    return AppResponse.ok(data, 'Cập nhật bệnh nhân thành công');
+  }
+
+  @Put(':id')
+  @Roles(UserRole.USER)
+  @ApiParam({ name: 'id' })
+  @ApiOperation({ summary: 'Cập nhật thông tin bệnh nhân' })
+  async updateForMySelft(
+    @Body() dto: UpdatePatientDto,
+    @Req() payload: { userId: string },
+  ) {
+    const data = await this.patientsService.updateMySelf(payload.userId, dto);
     return AppResponse.ok(data, 'Cập nhật bệnh nhân thành công');
   }
 

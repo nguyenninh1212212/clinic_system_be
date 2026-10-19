@@ -34,10 +34,6 @@ export class Patient extends BaseEntity {
   @Column({ type: 'enum', enum: Gender, default: Gender.OTHER })
   gender: Gender;
 
-  /**
-   * Bỏ UNIQUE vì người thân (con nhỏ, người già) thường dùng chung SĐT
-   * của người bảo hộ. Dùng CCCD/BHYT để định danh duy nhất thay thế.
-   */
   @Column({ nullable: true })
   phone: string;
 
@@ -47,32 +43,14 @@ export class Patient extends BaseEntity {
   @Column({ name: 'medical_history', type: 'text', nullable: true })
   medicalHistory: string;
 
-  /**
-   * CCCD/CMND — định danh quốc gia. Unique và nullable.
-   * Là khóa "hard match" khi liên kết hồ sơ với tài khoản mới đăng ký.
-   */
   @Column({ name: 'identity_number', nullable: true, unique: true })
   identityNumber: string;
 
-  /**
-   * Mã bảo hiểm y tế — định danh thứ hai. Unique và nullable.
-   */
   @Column({ name: 'insurance_code', nullable: true, unique: true })
   insuranceCode: string;
 
-  /**
-   * Email bệnh nhân — dùng để tự động link hồ sơ khi bệnh nhân đăng ký tài khoản.
-   * Nullable. Bỏ UNIQUE vì người thân có thể khai email của người bảo hộ.
-   * Matching bằng email chỉ được dùng kết hợp với các trường khác (soft match).
-   */
   @Column({ nullable: true })
   email: string;
-
-  /**
-   * FK → User. Null khi bệnh nhân chưa có tài khoản.
-   * Được gán tự động trong UsersService.register() khi xác định đúng định danh.
-   * Unique: mỗi tài khoản User chỉ là chủ sở hữu chính của 1 hồ sơ bệnh nhân.
-   */
   @Column({ name: 'user_id', nullable: true, unique: true })
   userId: string;
 
@@ -80,7 +58,6 @@ export class Patient extends BaseEntity {
   @JoinColumn({ name: 'user_id' })
   user: User;
 
-  /** Danh sách quyền truy cập: các User được ủy quyền xem/đặt lịch hộ */
   @OneToMany(() => UserPatientAccess, (access) => access.patient, {
     eager: false,
   })

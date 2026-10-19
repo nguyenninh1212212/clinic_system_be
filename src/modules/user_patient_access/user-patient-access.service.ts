@@ -9,11 +9,12 @@ import { Repository } from 'typeorm';
 import { ILike } from 'typeorm';
 import { UserPatientAccess } from './entities/user-patient-access.entity';
 import { Patient } from '../patients/entities/patient.entity';
+import { PatientRelationship, UserRole } from 'src/core/enums/commom.enum';
 import {
-  PatientRelationship,
-  UserRole,
-} from 'src/core/enums/commom.enum';
-import { GrantAccessDto, MyPatientsQueryDto, UpdateAccessDto } from './dto/user-patient-access.dto';
+  GrantAccessDto,
+  MyPatientsQueryDto,
+  UpdateAccessDto,
+} from './dto/user-patient-access.dto';
 
 @Injectable()
 export class UserPatientAccessService {
@@ -22,23 +23,34 @@ export class UserPatientAccessService {
     private readonly accessRepo: Repository<UserPatientAccess>,
     @InjectRepository(Patient)
     private readonly patientRepo: Repository<Patient>,
-  ) { }
+  ) {}
 
-
-  async findMyPatients(
-    userId: string,
-    query: MyPatientsQueryDto = {},
-  ) {
-    return this.accessRepo.find({
+  async findMyPatients(userId: string, query: MyPatientsQueryDto = {}) {
+    const data = await this.accessRepo.find({
       where: query.search
         ? [
-            { createdBy: userId, ...(query.relationship && { relationship: query.relationship }), ...(query.isLegalGuardian !== undefined && { isLegalGuardian: query.isLegalGuardian === true || query.isLegalGuardian === 'true' as any }), patient: { fullName: ILike(`%${query.search}%`) } },
-            { createdBy: userId, ...(query.relationship && { relationship: query.relationship }), ...(query.isLegalGuardian !== undefined && { isLegalGuardian: query.isLegalGuardian === true || query.isLegalGuardian === 'true' as any }), patient: { patientCode: ILike(`%${query.search}%`) } },
+            {
+              patient: { fullName: ILike(`%${query.search}%`) },
+            },
+            {
+              createdBy: userId,
+              ...(query.relationship && { relationship: query.relationship }),
+              ...(query.isLegalGuardian !== undefined && {
+                isLegalGuardian:
+                  query.isLegalGuardian === true ||
+                  query.isLegalGuardian === ('true' as any),
+              }),
+              patient: { patientCode: ILike(`%${query.search}%`) },
+            },
           ]
         : {
             createdBy: userId,
             ...(query.relationship && { relationship: query.relationship }),
-            ...(query.isLegalGuardian !== undefined && { isLegalGuardian: query.isLegalGuardian === true || query.isLegalGuardian === 'true' as any }),
+            ...(query.isLegalGuardian !== undefined && {
+              isLegalGuardian:
+                query.isLegalGuardian === true ||
+                query.isLegalGuardian === ('true' as any),
+            }),
           },
       select: {
         id: true,
@@ -57,23 +69,45 @@ export class UserPatientAccessService {
       relations: { patient: true },
       order: { createdAt: 'DESC' },
     });
+    return data;
   }
 
-  /**
-   * Lấy danh sách User đang có quyền truy cập vào một hồ sơ bệnh nhân.
-   * Dành cho chính chủ hoặc nhân viên y tế xem ai đang quản lý hồ sơ.
-   */
-  async findAccessorsOfPatient(patientId: string, query: MyPatientsQueryDto = {}) {
+  async findAccessorsOfPatient(
+    patientId: string,
+    query: MyPatientsQueryDto = {},
+  ) {
     return this.accessRepo.find({
       where: query.search
         ? [
-            { patientId, ...(query.relationship && { relationship: query.relationship }), ...(query.isLegalGuardian !== undefined && { isLegalGuardian: query.isLegalGuardian === true || query.isLegalGuardian === 'true' as any }), user: { fullName: ILike(`%${query.search}%`) } },
-            { patientId, ...(query.relationship && { relationship: query.relationship }), ...(query.isLegalGuardian !== undefined && { isLegalGuardian: query.isLegalGuardian === true || query.isLegalGuardian === 'true' as any }), user: { email: ILike(`%${query.search}%`) } },
+            {
+              patientId,
+              ...(query.relationship && { relationship: query.relationship }),
+              ...(query.isLegalGuardian !== undefined && {
+                isLegalGuardian:
+                  query.isLegalGuardian === true ||
+                  query.isLegalGuardian === ('true' as any),
+              }),
+              user: { fullName: ILike(`%${query.search}%`) },
+            },
+            {
+              patientId,
+              ...(query.relationship && { relationship: query.relationship }),
+              ...(query.isLegalGuardian !== undefined && {
+                isLegalGuardian:
+                  query.isLegalGuardian === true ||
+                  query.isLegalGuardian === ('true' as any),
+              }),
+              user: { email: ILike(`%${query.search}%`) },
+            },
           ]
         : {
             patientId,
             ...(query.relationship && { relationship: query.relationship }),
-            ...(query.isLegalGuardian !== undefined && { isLegalGuardian: query.isLegalGuardian === true || query.isLegalGuardian === 'true' as any }),
+            ...(query.isLegalGuardian !== undefined && {
+              isLegalGuardian:
+                query.isLegalGuardian === true ||
+                query.isLegalGuardian === ('true' as any),
+            }),
           },
       select: {
         id: true,
@@ -119,11 +153,18 @@ export class UserPatientAccessService {
       where: { id: dto.patientId },
     });
     if (!patient) {
-      throw new NotFoundException(`Không tìm thấy hồ sơ bệnh nhân ID: ${dto.patientId}`);
+      throw new NotFoundException(
+        `Không tìm thấy hồ sơ bệnh nhân ID: ${dto.patientId}`,
+      );
     }
 
     // Kiểm tra quyền cấp phát
-    const isMedicalStaff = [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER].includes(requesterRole);
+    const isMedicalStaff = [
+      UserRole.ADMIN,
+      UserRole.SUPER_ADMIN,
+      UserRole.STAFF,
+      UserRole.MANAGER,
+    ].includes(requesterRole);
     const isOwner = patient.userId === requesterId;
 
     if (!isMedicalStaff && !isOwner) {
@@ -138,7 +179,8 @@ export class UserPatientAccessService {
     });
     if (existing) {
       existing.relationship = dto.relationship;
-      existing.isLegalGuardian = dto.isLegalGuardian ?? existing.isLegalGuardian;
+      existing.isLegalGuardian =
+        dto.isLegalGuardian ?? existing.isLegalGuardian;
       existing.note = dto.note ?? existing.note;
       return this.accessRepo.save(existing);
     }
@@ -195,13 +237,20 @@ export class UserPatientAccessService {
       where: { id: accessId },
       relations: { patient: true },
     });
-    if (!access) throw new NotFoundException('Không tìm thấy bản ghi quyền truy cập');
+    if (!access)
+      throw new NotFoundException('Không tìm thấy bản ghi quyền truy cập');
 
-    const isMedicalStaff = [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF].includes(requesterRole);
+    const isMedicalStaff = [
+      UserRole.ADMIN,
+      UserRole.SUPER_ADMIN,
+      UserRole.STAFF,
+    ].includes(requesterRole);
     const isOwner = access.patient?.userId === requesterId;
 
     if (!isMedicalStaff && !isOwner) {
-      throw new ForbiddenException('Không có quyền thay đổi cấu hình truy cập này');
+      throw new ForbiddenException(
+        'Không có quyền thay đổi cấu hình truy cập này',
+      );
     }
 
     Object.assign(access, dto);
@@ -220,9 +269,14 @@ export class UserPatientAccessService {
       where: { id: accessId },
       relations: { patient: true },
     });
-    if (!access) throw new NotFoundException('Không tìm thấy bản ghi quyền truy cập');
+    if (!access)
+      throw new NotFoundException('Không tìm thấy bản ghi quyền truy cập');
 
-    const isMedicalStaff = [UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF].includes(requesterRole);
+    const isMedicalStaff = [
+      UserRole.ADMIN,
+      UserRole.SUPER_ADMIN,
+      UserRole.STAFF,
+    ].includes(requesterRole);
     const isOwner = access.patient?.userId === requesterId;
 
     if (!isMedicalStaff && !isOwner) {
@@ -232,13 +286,15 @@ export class UserPatientAccessService {
     await this.accessRepo.save(access);
   }
 
-
-  async createSelfAccessAfterLink(createdBy: string, patientId: string): Promise<void> {
+  async createSelfAccessAfterLink(
+    createdBy: string,
+    patientId: string,
+  ): Promise<void> {
     const existing = await this.accessRepo.findOne({
       where: { createdBy, patientId, relationship: PatientRelationship.SELF },
     });
     if (existing) return;
-    
+
     await this.accessRepo.save(
       this.accessRepo.create({
         createdBy,
@@ -247,5 +303,4 @@ export class UserPatientAccessService {
       }),
     );
   }
-
 }

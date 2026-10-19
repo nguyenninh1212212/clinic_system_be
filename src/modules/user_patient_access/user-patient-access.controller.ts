@@ -24,7 +24,11 @@ import { Roles } from 'src/core/decorators/roles.decorator';
 import { UserRole, AccessStatus } from 'src/core/enums/commom.enum';
 import { JwtGuard } from 'src/core/guards/jwt.guard';
 import { RolesGuard } from 'src/core/guards/roles.guard';
-import { GrantAccessDto, MyPatientsQueryDto, UpdateAccessDto } from './dto/user-patient-access.dto';
+import {
+  GrantAccessDto,
+  MyPatientsQueryDto,
+  UpdateAccessDto,
+} from './dto/user-patient-access.dto';
 import { UserPatientAccessService } from './user-patient-access.service';
 import { EventPattern, Payload, Ctx, RmqContext } from '@nestjs/microservices';
 import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
@@ -34,14 +38,20 @@ import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
 @UseGuards(JwtGuard, RolesGuard)
 @Controller('user-patient-access')
 export class UserPatientAccessController {
-  constructor(private readonly accessService: UserPatientAccessService) { }
+  constructor(private readonly accessService: UserPatientAccessService) {}
 
   /**
    * Lấy danh sách hồ sơ bệnh nhân mà người dùng hiện tại đang quản lý / có quyền truy cập.
    * Bao gồm: hồ sơ của bản thân, hồ sơ người thân đã được thêm vào.
    */
   @Get('my-patients')
-  @Roles(UserRole.USER, UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
+  @Roles(
+    UserRole.USER,
+    UserRole.ADMIN,
+    UserRole.SUPER_ADMIN,
+    UserRole.STAFF,
+    UserRole.MANAGER,
+  )
   @ApiOperation({ summary: 'Danh sách hồ sơ bệnh nhân tôi đang quản lý' })
   async getMyPatients(
     @CurrentUser('id') userId: string,
@@ -51,19 +61,26 @@ export class UserPatientAccessController {
     return AppResponse.ok(data, 'Lấy danh sách hồ sơ quản lý thành công');
   }
 
-  /**
-   * Xem danh sách người đang có quyền truy cập vào một hồ sơ bệnh nhân.
-   * Chỉ chính chủ hoặc nhân viên y tế mới được xem.
-   */
   @Get('patient/:patientId/accessors')
-  @Roles(UserRole.USER, UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
+  @Roles(
+    UserRole.USER,
+    UserRole.ADMIN,
+    UserRole.SUPER_ADMIN,
+    UserRole.STAFF,
+    UserRole.MANAGER,
+  )
   @ApiParam({ name: 'patientId' })
-  @ApiOperation({ summary: 'Danh sách người có quyền truy cập hồ sơ bệnh nhân' })
+  @ApiOperation({
+    summary: 'Danh sách người có quyền truy cập hồ sơ bệnh nhân',
+  })
   async getAccessorsOfPatient(
     @Param('patientId', ParseUUIDPipe) patientId: string,
     @Query() query: MyPatientsQueryDto,
   ) {
-    const data = await this.accessService.findAccessorsOfPatient(patientId, query);
+    const data = await this.accessService.findAccessorsOfPatient(
+      patientId,
+      query,
+    );
     return AppResponse.ok(data);
   }
 
@@ -71,9 +88,17 @@ export class UserPatientAccessController {
    * Kiểm tra quyền truy cập của người dùng hiện tại với một hồ sơ bệnh nhân.
    */
   @Get('check/:patientId')
-  @Roles(UserRole.USER, UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
+  @Roles(
+    UserRole.USER,
+    UserRole.ADMIN,
+    UserRole.SUPER_ADMIN,
+    UserRole.STAFF,
+    UserRole.MANAGER,
+  )
   @ApiParam({ name: 'patientId' })
-  @ApiOperation({ summary: 'Kiểm tra quyền truy cập của tôi với hồ sơ bệnh nhân' })
+  @ApiOperation({
+    summary: 'Kiểm tra quyền truy cập của tôi với hồ sơ bệnh nhân',
+  })
   async checkMyAccess(
     @CurrentUser('id') userId: string,
     @Param('patientId', ParseUUIDPipe) patientId: string,
@@ -87,7 +112,13 @@ export class UserPatientAccessController {
    * Chỉ chính chủ hồ sơ hoặc nhân viên y tế (STAFF/ADMIN) mới được thực hiện.
    */
   @Post('grant')
-  @Roles(UserRole.USER, UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
+  @Roles(
+    UserRole.USER,
+    UserRole.ADMIN,
+    UserRole.SUPER_ADMIN,
+    UserRole.STAFF,
+    UserRole.MANAGER,
+  )
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Cấp quyền truy cập hồ sơ bệnh nhân cho User khác' })
   async grantAccess(
@@ -105,7 +136,9 @@ export class UserPatientAccessController {
   @Patch(':id')
   @Roles(UserRole.USER, UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF)
   @ApiParam({ name: 'id' })
-  @ApiOperation({ summary: 'Cập nhật quyền truy cập (nâng/hạ cấp hoặc thu hồi)' })
+  @ApiOperation({
+    summary: 'Cập nhật quyền truy cập (nâng/hạ cấp hoặc thu hồi)',
+  })
   async updateAccess(
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateAccessDto,
@@ -133,7 +166,7 @@ export class UserPatientAccessController {
     return AppResponse.message('Thu hồi quyền truy cập thành công');
   }
 
-    @EventPattern(RABBITMQ_PATTERNS.ACCOUNT.LINK_ACCOUNT)
+  @EventPattern(RABBITMQ_PATTERNS.ACCOUNT.LINK_ACCOUNT)
   async handlePostAttendance(
     @Payload()
     payload: {
@@ -155,5 +188,4 @@ export class UserPatientAccessController {
       throw e;
     }
   }
-
 }

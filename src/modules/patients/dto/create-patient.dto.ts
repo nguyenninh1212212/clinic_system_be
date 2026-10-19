@@ -41,22 +41,16 @@ export class CreatePatientDto {
   @IsString()
   medicalHistory?: string;
 
-  /** CCCD/CMND — định danh quốc gia (hard match khi liên kết tài khoản) */
   @ApiPropertyOptional({ example: '001099012345' })
   @IsOptional()
   @IsString()
   identityNumber?: string;
 
-  /** Mã BHYT — định danh thứ hai (hard match khi liên kết tài khoản) */
   @ApiPropertyOptional({ example: 'GD4680123456789' })
   @IsOptional()
   @IsString()
   insuranceCode?: string;
 
-  /**
-   * Email bệnh nhân — dùng để soft match khi bệnh nhân đăng ký tài khoản.
-   * Bác sĩ/lễ tân có thể điền để tăng tỉ lệ tự động liên kết sau này.
-   */
   @ApiPropertyOptional({ example: 'patient@example.com' })
   @IsOptional()
   @IsString()
@@ -74,7 +68,9 @@ export class PatientQueryDto {
   @Type(() => Number)
   limit?: number = 10;
 
-  @ApiPropertyOptional({ description: 'Tìm theo tên, SĐT, CCCD, mã bệnh nhân, mã BHYT' })
+  @ApiPropertyOptional({
+    description: 'Tìm theo tên, SĐT, CCCD, mã bệnh nhân, mã BHYT',
+  })
   search?: string;
 
   @ApiPropertyOptional({ description: 'Tìm theo tên, SĐT' })

@@ -29,13 +29,31 @@ export class AuthService {
     private readonly redisService: RedisService,
     private readonly loggerService: LoggerService,
     private readonly socialAuthService: SocialAuthService,
-  ) { }
+  ) {}
 
-  async login(email: string, password: string, { ipAddress, deviceInfo, userAgent }): Promise<LoginResponseDto> {
+  async login(
+    identifier: string,
+    password: string,
+    { ipAddress, deviceInfo, userAgent },
+  ): Promise<LoginResponseDto> {
+    const loginIdentifier =
+      typeof identifier === 'string' ? identifier.trim() : '';
+    let email = loginIdentifier;
     try {
+      if (!loginIdentifier || typeof password !== 'string' || !password) {
+        throw new BadRequestException(
+          'Vui lòng nhập email hoặc số điện thoại và mật khẩu',
+        );
+      }
+      const user = loginIdentifier.includes('@')
+        ? await this.usersService.findByEmail(loginIdentifier)
+        : await this.usersService.findByPhone(loginIdentifier);
+      email = user?.email ?? loginIdentifier;
       if (await this.redisService.get(`lock_account:${email}`)) {
         throw new ForbiddenException(
-          `${Error.TOO_MANY_REQUESTS} ` + (await this.redisService.getTTL(`lock_account:${email}`)) + ' giây nữa',
+          `${Error.TOO_MANY_REQUESTS} ` +
+            (await this.redisService.getTTL(`lock_account:${email}`)) +
+            ' giây nữa',
         );
       }
       this.loggerService.log('Đăng nhập', 'AuthService', {
@@ -44,23 +62,33 @@ export class AuthService {
         userAgent: userAgent?.substring(0, 100),
         deviceInfo,
       });
-      const user = await this.usersService.findByEmail(email);
       if (!user) {
-        this.loggerService.logAuthError('Email hoặc mật khẩu không hợp lệ', 'login', {
-          email,
-          ipAddress,
-        });
-        throw new NotFoundException(Error.EMAIL_OR_PASSWORD_ERROR);
+        this.loggerService.logAuthError(
+          'Email, số điện thoại hoặc mật khẩu không hợp lệ',
+          'login',
+          {
+            email,
+            ipAddress,
+          },
+        );
+        throw new NotFoundException(
+          'Email, số điện thoại hoặc mật khẩu không hợp lệ',
+        );
       }
       if (!user.password) {
         throw new BadRequestException(
           'Tài khoản này được đăng ký qua Google hoặc Facebook. Vui lòng đăng nhập bằng tài khoản mạng xã hội tương ứng hoặc thiết lập mật khẩu.',
         );
       }
-      const passwordValid = await this.comparePasswords(password, user.password);
+      const passwordValid = await this.comparePasswords(
+        password,
+        user.password,
+      );
       if (!passwordValid) {
         await this.handleFailedLoginAttempt(email, user.id, ipAddress);
-        throw new UnauthorizedException(Error.EMAIL_OR_PASSWORD_ERROR);
+        throw new UnauthorizedException(
+          'Email, số điện thoại hoặc mật khẩu không hợp lệ',
+        );
       }
       if (!user.isActive) {
         this.loggerService.logAuthError('User không hoạt động', 'login', {
@@ -72,7 +100,7 @@ export class AuthService {
       }
 
       return this.issueUserSession(user, ipAddress, userAgent);
-    } catch (error :any) {
+    } catch (error: any) {
       if (
         error instanceof NotFoundException ||
         error instanceof UnauthorizedException ||
@@ -96,10 +124,15 @@ export class AuthService {
    */
   async register(
     registerDto: RegisterDto,
-    { ipAddress, deviceInfo, userAgent }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
+    {
+      ipAddress,
+      deviceInfo,
+      userAgent,
+    }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
   ): Promise<LoginResponseDto> {
     this.loggerService.log('Đăng ký tài khoản', 'AuthService', {
       email: registerDto.email,
+      phone: registerDto.phone,
       ipAddress,
       deviceInfo,
     });
@@ -110,7 +143,11 @@ export class AuthService {
 
   async loginWithGoogle(
     token: string,
-    { ipAddress, deviceInfo, userAgent }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
+    {
+      ipAddress,
+      deviceInfo,
+      userAgent,
+    }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
   ): Promise<LoginResponseDto> {
     this.loggerService.log('Đăng nhập Google', 'AuthService', {
       ipAddress,
@@ -121,10 +158,14 @@ export class AuthService {
     const user = await this.usersService.findOrCreateSocialUser(profile);
 
     if (!user.isActive) {
-      this.loggerService.logAuthError('User không hoạt động', 'loginWithGoogle', {
-        userId: user.id,
-        email: user.email,
-      });
+      this.loggerService.logAuthError(
+        'User không hoạt động',
+        'loginWithGoogle',
+        {
+          userId: user.id,
+          email: user.email,
+        },
+      );
       throw new ForbiddenException(Error.FORBIDDEN);
     }
 
@@ -133,21 +174,30 @@ export class AuthService {
 
   async loginWithFacebook(
     accessToken: string,
-    { ipAddress, deviceInfo, userAgent }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
+    {
+      ipAddress,
+      deviceInfo,
+      userAgent,
+    }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
   ): Promise<LoginResponseDto> {
     this.loggerService.log('Đăng nhập Facebook', 'AuthService', {
       ipAddress,
       deviceInfo,
     });
 
-    const profile = await this.socialAuthService.verifyFacebookToken(accessToken);
+    const profile =
+      await this.socialAuthService.verifyFacebookToken(accessToken);
     const user = await this.usersService.findOrCreateSocialUser(profile);
 
     if (!user.isActive) {
-      this.loggerService.logAuthError('User không hoạt động', 'loginWithFacebook', {
-        userId: user.id,
-        email: user.email,
-      });
+      this.loggerService.logAuthError(
+        'User không hoạt động',
+        'loginWithFacebook',
+        {
+          userId: user.id,
+          email: user.email,
+        },
+      );
       throw new ForbiddenException(Error.FORBIDDEN);
     }
 
@@ -173,7 +223,11 @@ export class AuthService {
     }
 
     await this.usersService.linkSocialProvider(userId, profile);
-    this.loggerService.log(`Liên kết tài khoản ${provider} thành công`, 'AuthService', { userId });
+    this.loggerService.log(
+      `Liên kết tài khoản ${provider} thành công`,
+      'AuthService',
+      { userId },
+    );
     return { message: `Liên kết tài khoản ${provider} thành công` };
   }
 
@@ -185,7 +239,11 @@ export class AuthService {
     provider: AuthProvider,
   ): Promise<{ message: string }> {
     await this.usersService.unlinkSocialProvider(userId, provider);
-    this.loggerService.log(`Hủy liên kết tài khoản ${provider} thành công`, 'AuthService', { userId });
+    this.loggerService.log(
+      `Hủy liên kết tài khoản ${provider} thành công`,
+      'AuthService',
+      { userId },
+    );
     return { message: `Hủy liên kết tài khoản ${provider} thành công` };
   }
 
@@ -199,7 +257,10 @@ export class AuthService {
   /**
    * Set password for a user who signed up via social login
    */
-  async setPassword(userId: string, password: string): Promise<{ message: string }> {
+  async setPassword(
+    userId: string,
+    password: string,
+  ): Promise<{ message: string }> {
     await this.usersService.setPasswordForSocialUser(userId, password);
     return { message: 'Thiết lập mật khẩu thành công' };
   }
@@ -222,12 +283,21 @@ export class AuthService {
     await Promise.all([
       this.redisService.set(`user_session:${user.id}`, sessionID, cacheTTL),
       this.redisService.set(`user_active:${user.id}`, user.isActive.toString()),
-      this.redisService.set(`refresh_token:${user.id}`, refreshToken.refresh_token, cacheTTL),
+      this.redisService.set(
+        `refresh_token:${user.id}`,
+        refreshToken.refresh_token,
+        cacheTTL,
+      ),
       this.redisService.del(`failed_login_attempts:${user.email}`),
     ]);
 
     if (ipAddress) {
-      this.loggerService.logUserLogin(user.id, user.email, ipAddress, userAgent ?? '');
+      this.loggerService.logUserLogin(
+        user.id,
+        user.email,
+        ipAddress,
+        userAgent ?? '',
+      );
     }
 
     return this.buildLoginResponse(user, token, refreshToken);
@@ -238,28 +308,46 @@ export class AuthService {
     return uuidv4();
   }
 
-  private async handleFailedLoginAttempt(email: string, userId: string, ipAddress: string): Promise<void> {
+  private async handleFailedLoginAttempt(
+    email: string,
+    userId: string,
+    ipAddress: string,
+  ): Promise<void> {
     const cacheKey = `failed_login_attempts:${email}`;
     const failedData = await this.getFailedLoginAttempts(cacheKey);
 
     failedData.attempts++;
     failedData.lastAttempt = new Date().toISOString();
 
-    await this.redisService.set(cacheKey, JSON.stringify(failedData), Constants.FAILED_LOGIN_ATTEMPTS_TIMEOUT);
+    await this.redisService.set(
+      cacheKey,
+      JSON.stringify(failedData),
+      Constants.FAILED_LOGIN_ATTEMPTS_TIMEOUT,
+    );
 
-    this.loggerService.logAuthError('Email hoặc mật khẩu không hợp lệ', 'login', {
-      email,
-      ipAddress,
-      userId,
-    });
+    this.loggerService.logAuthError(
+      'Email, số điện thoại hoặc mật khẩu không hợp lệ',
+      'login',
+      {
+        email,
+        ipAddress,
+        userId,
+      },
+    );
 
     if (failedData.attempts >= Constants.MAX_FAILED_LOGIN_ATTEMPTS) {
-      await this.redisService.set(`lock_account:${email}`, 'true', Constants.FAILED_LOGIN_ATTEMPTS_TIMEOUT);
+      await this.redisService.set(
+        `lock_account:${email}`,
+        'true',
+        Constants.FAILED_LOGIN_ATTEMPTS_TIMEOUT,
+      );
       throw new UnauthorizedException(Error.TOO_MANY_REQUESTS);
     }
   }
 
-  private async getFailedLoginAttempts(cacheKey: string): Promise<{ attempts: number; lastAttempt: string }> {
+  private async getFailedLoginAttempts(
+    cacheKey: string,
+  ): Promise<{ attempts: number; lastAttempt: string }> {
     const cached = await this.redisService.get(cacheKey);
     if (!cached) {
       return { attempts: 0, lastAttempt: new Date().toISOString() };
@@ -271,7 +359,11 @@ export class AuthService {
     }
   }
 
-  private buildLoginResponse(user: User, token: any, refreshToken: any): LoginResponseDto {
+  private buildLoginResponse(
+    user: User,
+    token: any,
+    refreshToken: any,
+  ): LoginResponseDto {
     return {
       accessToken: token.access_token,
       refreshToken: refreshToken.refresh_token,
@@ -280,7 +372,9 @@ export class AuthService {
         email: user.email,
         role: user.role,
         fullName: user.fullName,
-        department: (user as any).department ? { departmentCode: (user as any).department.departmentCode } : null,
+        department: (user as any).department
+          ? { departmentCode: (user as any).department.departmentCode }
+          : null,
       },
     };
   }
@@ -295,10 +389,9 @@ export class AuthService {
         fullName: user.fullName,
         department: user.department
           ? {
-            departmentCode: user.department.departmentCode,
-          }
+              departmentCode: user.department.departmentCode,
+            }
           : null,
-
       },
       { secret: process.env.JWT_SECRET, expiresIn: '30m' },
     );
@@ -313,7 +406,10 @@ export class AuthService {
     return { refresh_token: refreshToken };
   }
 
-  private async comparePasswords(plainPassword: string, hashedPassword: string): Promise<boolean> {
+  private async comparePasswords(
+    plainPassword: string,
+    hashedPassword: string,
+  ): Promise<boolean> {
     return bcrypt.compare(plainPassword, hashedPassword);
   }
 
@@ -326,7 +422,11 @@ export class AuthService {
         userId: payload.id,
       });
       await Promise.all([
-        this.redisService.set(`blacklist_token:${refreshToken}`, refreshToken, 7 * 24 * 60 * 60),
+        this.redisService.set(
+          `blacklist_token:${refreshToken}`,
+          refreshToken,
+          7 * 24 * 60 * 60,
+        ),
         this.redisService.del(`refresh_token:${payload.id}`),
         this.redisService.del(`user_session:${payload.id}`),
       ]);
@@ -344,30 +444,48 @@ export class AuthService {
       });
       const isActive = await this.redisService.get(`user_active:${payload.id}`);
       if (isActive === 'false') {
-        this.loggerService.logAuthError('Tài khoản không hoạt động', 'refreshToken', {
-          userId: payload.id,
-        });
+        this.loggerService.logAuthError(
+          'Tài khoản không hoạt động',
+          'refreshToken',
+          {
+            userId: payload.id,
+          },
+        );
         throw new ForbiddenException(Error.FORBIDDEN);
       }
-      const storedRefreshToken = await this.redisService.get(`refresh_token:${payload.id}`);
+      const storedRefreshToken = await this.redisService.get(
+        `refresh_token:${payload.id}`,
+      );
       if (storedRefreshToken !== refreshToken) {
-        this.loggerService.logSecurityEvent('Không hợp lệ token để refresh', payload.id, {
-          reason: 'Token không khớp',
-        });
+        this.loggerService.logSecurityEvent(
+          'Không hợp lệ token để refresh',
+          payload.id,
+          {
+            reason: 'Token không khớp',
+          },
+        );
         throw new UnauthorizedException(Error.INVALID_TOKEN);
       }
       const user = await this.usersService.findById(payload.id);
       if (!user) {
-        this.loggerService.logAuthError('Không tìm thấy user cho token refresh', 'refreshToken', {
-          userId: payload.id,
-        });
+        this.loggerService.logAuthError(
+          'Không tìm thấy user cho token refresh',
+          'refreshToken',
+          {
+            userId: payload.id,
+          },
+        );
         throw new NotFoundException(Error.USER_NOT_FOUND);
       }
       const isBlacklisted = await this.isRefreshTokenBlacklisted(refreshToken);
       if (isBlacklisted) {
-        this.loggerService.logSecurityEvent('Token refresh bị blacklist', user.id, {
-          email: user.email,
-        });
+        this.loggerService.logSecurityEvent(
+          'Token refresh bị blacklist',
+          user.id,
+          {
+            email: user.email,
+          },
+        );
         throw new UnauthorizedException(Error.INVALID_TOKEN);
       }
       const newToken = await this.handleGenerateToken(user, payload.sessionId);
@@ -377,8 +495,11 @@ export class AuthService {
       return {
         accessToken: newToken.access_token,
       };
-    } catch (error:any) {
-      if (error instanceof NotFoundException || error instanceof UnauthorizedException) {
+    } catch (error: any) {
+      if (
+        error instanceof NotFoundException ||
+        error instanceof UnauthorizedException
+      ) {
         throw error;
       }
       this.loggerService.logAuthError('Lỗi token refresh', 'refreshToken', {
@@ -388,7 +509,9 @@ export class AuthService {
     }
   }
   private async isRefreshTokenBlacklisted(token: string): Promise<boolean> {
-    const isBlacklisted = await this.redisService.exists(`blacklist_token:${token}`);
+    const isBlacklisted = await this.redisService.exists(
+      `blacklist_token:${token}`,
+    );
     return isBlacklisted;
   }
   async getCurrentUser(id: string): Promise<IUser> {

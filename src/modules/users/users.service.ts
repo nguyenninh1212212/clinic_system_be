@@ -57,6 +57,14 @@ export class UsersService {
       .getOne();
   }
 
+  async findByPhone(phone: string) {
+    return this.usersRepository
+      .createQueryBuilder('user')
+      .addSelect('user.password')
+      .where('user.phone = :phone', { phone })
+      .getOne();
+  }
+
   async create(user: CreateUserDto): Promise<IUser> {
     const existingUser = await this.findByEmail(user.email);
     if (existingUser) {
@@ -178,13 +186,16 @@ export class UsersService {
   async findWithPagination(
     filter: IUserPaginationFilter,
   ): Promise<IUserPaginationResult> {
-    const { page, limit, search, role, departmentId, positionId, isActive } = filter;
+    const { page, limit, search, role, departmentId, positionId, isActive } =
+      filter;
     const offset = (Number(page) - 1) * Number(limit);
     const baseFilter = {
       ...(role && { role: role as UserRole }),
       ...(departmentId !== undefined && { departmentId }),
       ...(positionId !== undefined && { positionId }),
-      ...(isActive !== undefined && { isActive: isActive === true || isActive === 'true' as any }),
+      ...(isActive !== undefined && {
+        isActive: isActive === true || isActive === ('true' as any),
+      }),
     };
 
     const [users, total] = await this.usersRepository.findAndCount({
@@ -294,9 +305,6 @@ export class UsersService {
       .getOne();
   }
 
-  /**
-   * Register a new user with standard email/password, or set password if created via social provider
-   */
   async register(registerDto: RegisterDto): Promise<User> {
     const email = registerDto.email.toLowerCase();
     const existingUser = await this.findByEmail(email);
@@ -307,7 +315,6 @@ export class UsersService {
           'Email đã tồn tại. Vui lòng đăng nhập bằng mật khẩu.',
         );
       }
-      // User was registered via Google / Facebook earlier and didn't have password yet:
       const hashedPassword = await this.hashPassword(registerDto.password);
       existingUser.password = hashedPassword;
       if (!existingUser.fullName && registerDto.fullName) {
@@ -315,7 +322,6 @@ export class UsersService {
       }
       await this.usersRepository.save(existingUser);
 
-      // Add LOCAL provider if not exists
       const hasLocal = await this.userProviderRepository.findOne({
         where: { userId: existingUser.id, provider: AuthProvider.LOCAL },
       });
@@ -335,18 +341,17 @@ export class UsersService {
       return existingUser;
     }
 
-    // Brand new user
     const hashedPassword = await this.hashPassword(registerDto.password);
     const newUser = this.usersRepository.create({
       email,
       password: hashedPassword,
       fullName: registerDto.fullName,
+      phone: registerDto.phone,
       role: UserRole.USER,
       isActive: true,
     });
     const savedUser = await this.usersRepository.save(newUser);
 
-    // Save LOCAL provider link
     await this.userProviderRepository.save(
       this.userProviderRepository.create({
         userId: savedUser.id,
@@ -356,33 +361,21 @@ export class UsersService {
       }),
     );
 
-    // Auto-link hồ sơ bệnh nhân nếu bác sĩ đã tạo trước
     await this.linkPatientProfile(savedUser.id, savedUser.email);
 
     return savedUser;
   }
 
-  /**
-   * Link hồ sơ bệnh nhân vào tài khoản vừa đăng ký bằng thuật toán matching đa cấp.
-   * Thứ tự ưu tiên:
-   *   1. CCCD + Ngày sinh (hard match, độ tin cậy 100%)
-   *   2. Mã BHYT         (hard match, độ tin cậy 100%)
-   *   3. Email            (soft match, cần thận vì có thể trùng email giữa người thân)
-   *
-   * Sau khi link thành công:
-   *   - Tạo UserPatientAccess với SELF + FULL_ACCESS
-   *   - Hạ cấp quyền của những người đặt hộ trước xuống BOOKING_ONLY
-   */
   private async linkPatientProfile(
     userId: string,
     email: string,
-    identityNumber?: string,
+    phone?: string,
     dateOfBirth?: Date,
     insuranceCode?: string,
   ): Promise<void> {
     const patient = await this.patientsService.findMatchingPatientForUser(
       email,
-      identityNumber,
+      phone,
       dateOfBirth,
       insuranceCode,
     );

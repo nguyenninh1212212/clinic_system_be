@@ -15,6 +15,7 @@ import { JwtGuard } from 'src/core/guards/jwt.guard';
 import { clearRefreshTokenCookie, setRefreshTokenCookie } from 'src/core/utils/cookie.util';
 import { UAParser } from 'ua-parser-js';
 import { AuthService } from './auth.service';
+import { LoginDto } from './dto/login.dto';
 import {
   FacebookLoginDto,
   GoogleLoginDto,
@@ -47,15 +48,15 @@ export class AuthController {
     });
   }
 
-  @ApiOperation({ summary: 'Đăng nhập bằng Email & Mật khẩu' })
+  @ApiOperation({ summary: 'Đăng nhập bằng Email hoặc Số điện thoại & Mật khẩu' })
   @Post('login')
   async login(
     @Req() req,
     @Res() res: Response,
-    @Body() body: { email: string; password: string },
+    @Body() body: LoginDto,
   ) {
     const clientInfo = this.extractClientInfo(req);
-    const response = await this.authService.login(body.email, body.password, clientInfo);
+    const response = await this.authService.login(body.email ?? body.phone ?? '', body.password, clientInfo);
     setRefreshTokenCookie(res, response.refreshToken);
     return res.json({
       accessToken: response.accessToken,

@@ -12,9 +12,7 @@ import {
   PartialType,
   PickType,
 } from '@nestjs/swagger';
-import {
-  PatientRelationship,
-} from 'src/core/enums/commom.enum';
+import { PatientRelationship } from 'src/core/enums/commom.enum';
 
 /** Cấp quyền truy cập hồ sơ bệnh nhân cho một User */
 export class GrantAccessDto {
@@ -28,11 +26,17 @@ export class GrantAccessDto {
   @IsUUID()
   patientId: string;
 
-  @ApiProperty({ enum: PatientRelationship, description: 'Mối quan hệ với bệnh nhân' })
+  @ApiProperty({
+    enum: PatientRelationship,
+    description: 'Mối quan hệ với bệnh nhân',
+  })
   @IsNotEmpty()
   @IsEnum(PatientRelationship)
   relationship: PatientRelationship;
-  @ApiPropertyOptional({ default: false, description: 'Là người giám hộ hợp pháp không?' })
+  @ApiPropertyOptional({
+    default: false,
+    description: 'Là người giám hộ hợp pháp không?',
+  })
   @IsOptional()
   @IsBoolean()
   isLegalGuardian?: boolean;
@@ -46,8 +50,7 @@ export class GrantAccessDto {
 /** Cập nhật mức quyền hoặc trạng thái */
 export class UpdateAccessDto extends PartialType(
   PickType(GrantAccessDto, ['relationship', 'isLegalGuardian', 'note']),
-) {
-}
+) {}
 
 /** DTO dùng khi người dùng tự tạo hồ sơ người thân và đặt quyền cùng lúc */
 export class CreateFamilyPatientDto {
@@ -67,7 +70,6 @@ export class CreateFamilyPatientDto {
   @IsEnum(PatientRelationship)
   relationship: PatientRelationship;
 
-
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()
@@ -77,6 +79,9 @@ export class CreateFamilyPatientDto {
 /** Query cho danh sách hồ sơ bệnh nhân mà user đang quản lý */
 export class MyPatientsQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() search?: string;
-  @ApiPropertyOptional({ enum: PatientRelationship }) @IsOptional() @IsEnum(PatientRelationship) relationship?: PatientRelationship;
+  @ApiPropertyOptional({ enum: PatientRelationship })
+  @IsOptional()
+  @IsEnum(PatientRelationship)
+  relationship?: PatientRelationship;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isLegalGuardian?: boolean;
 }

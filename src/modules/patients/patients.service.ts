@@ -4,14 +4,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsRelations, FindOptionsWhere, ILike, IsNull, Not, Or, Repository } from 'typeorm';
-import { Patient } from './entities/patient.entity';
+import { CacheHelper } from 'src/core/cache/cache.helper';
+import { FindOptionsWhere, ILike, IsNull, Repository } from 'typeorm';
 import {
   CreatePatientDto,
   PatientQueryDto,
   UpdatePatientDto,
 } from './dto/create-patient.dto';
-import { CacheHelper } from 'src/core/cache/cache.helper';
+import { Patient } from './entities/patient.entity';
 
 const NS = 'patients';
 
@@ -21,10 +21,19 @@ export class PatientsService {
     @InjectRepository(Patient)
     private readonly patientRepo: Repository<Patient>,
     private readonly cache: CacheHelper,
-  ) { }
+  ) {}
 
   async findAll(query: PatientQueryDto) {
-    const { page = 1, limit = 10, search, gender, isActive, patientCode, identityNumber, phoneNumber } = query;
+    const {
+      page = 1,
+      limit = 10,
+      search,
+      gender,
+      isActive,
+      patientCode,
+      identityNumber,
+      phoneNumber,
+    } = query;
 
     const cacheKey = `list:${JSON.stringify({
       page,
@@ -42,10 +51,14 @@ export class PatientsService {
       async () => {
         const filters: FindOptionsWhere<Patient> = {
           ...(gender && { gender }),
-          ...(isActive !== undefined && { isActive: isActive === true || isActive === 'true' as any }),
+          ...(isActive !== undefined && {
+            isActive: isActive === true || isActive === ('true' as any),
+          }),
           ...(patientCode && { patientCode: ILike(`%${patientCode}%`) }),
           ...(phoneNumber && { phone: ILike(`%${phoneNumber}%`) }),
-          ...(identityNumber && { identityNumber: ILike(`%${identityNumber}%`) }),
+          ...(identityNumber && {
+            identityNumber: ILike(`%${identityNumber}%`),
+          }),
         };
         const where: FindOptionsWhere<Patient>[] = search
           ? [
@@ -119,9 +132,6 @@ export class PatientsService {
     );
   }
 
-  /**
-   * Trả về hồ sơ bệnh nhân của user đang đăng nhập (quan hệ SELF).
-   */
   async findMe(userId: string): Promise<Patient | null> {
     return this.patientRepo.findOne({
       where: { userId },
@@ -142,25 +152,27 @@ export class PatientsService {
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Tạo mới
-  // ---------------------------------------------------------------------------
-
   async create(dto: CreatePatientDto) {
     await this.assertNoDuplicate(dto);
-
     const patientCode = await this.generatePatientCode();
     const saved = await this.patientRepo.save(
       this.patientRepo.create({ ...dto, patientCode }),
     );
-
     await this.cache.invalidateNamespace(NS);
     return this.findById(saved.id);
   }
 
-  // ---------------------------------------------------------------------------
-  // Cập nhật
-  // ---------------------------------------------------------------------------
+  async createMySelft(dto: CreatePatientDto, userId: string) {
+    console.log('🚀 ~ PatientsService ~ create ~ userId:', userId);
+    if (!userId) throw new BadRequestException('Khong thay userId');
+    await this.assertNoDuplicate(dto);
+    const patientCode = await this.generatePatientCode();
+    const saved = await this.patientRepo.save(
+      this.patientRepo.create({ ...dto, patientCode, userId }),
+    );
+    await this.cache.invalidateNamespace(NS);
+    return this.findById(saved.id);
+  }
 
   async update(id: string, dto: UpdatePatientDto) {
     const existing = await this.patientRepo.findOne({ where: { id } });
@@ -172,6 +184,17 @@ export class PatientsService {
     await this.patientRepo.update(id, dto as any);
     await this.cache.invalidateNamespace(NS);
     return this.findById(id);
+  }
+
+  async updateMySelf(userId: string, dto: UpdatePatientDto) {
+    const existing = await this.patientRepo.findOne({ where: { userId } });
+    if (!existing) throw new NotFoundException(`Không tìm thấy bệnh nhân `);
+
+    await this.assertNoDuplicate(dto, existing.id);
+
+    await this.patientRepo.update(existing.id, dto as any);
+    await this.cache.invalidateNamespace(NS);
+    return this.findById(existing.id);
   }
 
   async remove(id: string) {
@@ -199,14 +222,14 @@ export class PatientsService {
    */
   async findMatchingPatientForUser(
     email: string,
-    identityNumber?: string,
+    phone?: string,
     dateOfBirth?: Date,
     insuranceCode?: string,
   ): Promise<Patient | null> {
     // 1. Hard match bằng CCCD + ngày sinh
-    if (identityNumber && dateOfBirth) {
+    if (phone && dateOfBirth) {
       const byId = await this.patientRepo.findOne({
-        where: { identityNumber, userId: IsNull() },
+        where: { phone, userId: IsNull() },
         select: { id: true, dateOfBirth: true },
       });
       if (byId && byId.dateOfBirth) {
@@ -269,9 +292,6 @@ export class PatientsService {
     return `${prefix}${String(lastNum + 1).padStart(6, '0')}`;
   }
 
-  /**
-   * Kiểm tra trùng lặp CCCD và mã BHYT trước khi tạo / cập nhật.
-   */
   private async assertNoDuplicate(
     dto: Partial<CreatePatientDto>,
     excludeId?: string,
