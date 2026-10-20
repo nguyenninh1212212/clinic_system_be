@@ -9,6 +9,7 @@ import {
   Res,
   UploadedFile,
   UseInterceptors,
+  UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -17,48 +18,90 @@ import { CreateInvoiceDto, InvoiceQueryDto } from './dto/invoice.dto';
 import { InvoicesService } from './invoices.service';
 import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
+import { JwtGuard } from 'src/core/guards/jwt.guard';
+import type { CommerceActor } from '../commerce/commerce-access/commerce-actor.interface';
+import { CurrentUser } from 'src/core/decorators/current-user.decorator';
+import { CommerceAccessService } from '../commerce/commerce-access/commerce-access.service';
 
 @ApiTags('Invoices')
-@Controller('invoices')
+@Controller('legacy/invoices')
+@UseGuards(JwtGuard)
 export class InvoicesController {
-  constructor(private readonly invoicesService: InvoicesService) { }
+  constructor(
+    private readonly invoicesService: InvoicesService,
+    private readonly access: CommerceAccessService,
+  ) {}
 
   @Post()
   @ApiOperation({ summary: 'Tạo hóa đơn thuốc và chi phí' })
-  create(@Body() dto: CreateInvoiceDto) {
+  async create(
+    @Body() dto: CreateInvoiceDto,
+    @CurrentUser() actor: CommerceActor,
+  ) {
+    await this.access.require(actor, 'INVOICE', 'IMPORT');
     return this.invoicesService.create(dto);
   }
 
   @Get()
-  findAll(@Query() query: InvoiceQueryDto) {
+  async findAll(
+    @Query() query: InvoiceQueryDto,
+    @CurrentUser() actor: CommerceActor,
+  ) {
+    await this.access.require(actor, 'INVOICE', 'READ');
     return this.invoicesService.findAll(query);
   }
 
   @Get('charts')
-  async getChartData(@Query() query: ChartQueryDto) {
+  async getChartData(
+    @Query() query: ChartQueryDto,
+    @CurrentUser() actor: CommerceActor,
+  ) {
+    await this.access.require(actor, 'INVOICE', 'READ');
     return AppResponse.ok(await this.invoicesService.getChartData(query));
   }
 
   @Get('export')
   @ApiOperation({ summary: 'Xuất toàn bộ hóa đơn ra Excel' })
-  async export(@Res() response: Response, @Query('id') id?: string) {
+  async export(
+    @Res() response: Response,
+    @CurrentUser() actor: CommerceActor,
+    @Query('id') id?: string,
+  ) {
+    await this.access.require(actor, 'INVOICE', 'EXPORT');
     const buffer = await this.invoicesService.exportToExcel(id);
-    response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    response.setHeader('Content-Disposition', `attachment; filename="invoices-${Date.now()}.xlsx"`);
+    response.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename="invoices-${Date.now()}.xlsx"`,
+    );
     response.end(buffer);
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string) {
+  async findOne(@Param('id') id: string, @CurrentUser() actor: CommerceActor) {
+    await this.access.require(actor, 'INVOICE', 'READ');
     return this.invoicesService.findById(id);
   }
 
   @Post('import')
   @ApiOperation({ summary: 'Import hóa đơn từ Excel' })
   @ApiConsumes('multipart/form-data')
-  @ApiBody({ schema: { type: 'object', properties: { file: { type: 'string', format: 'binary' } }, required: ['file'] } })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: { file: { type: 'string', format: 'binary' } },
+      required: ['file'],
+    },
+  })
   @UseInterceptors(FileInterceptor('file'))
-  import(@UploadedFile() file: { buffer: Buffer; originalname: string }) {
+  async import(
+    @UploadedFile() file: { buffer: Buffer; originalname: string },
+    @CurrentUser() actor: CommerceActor,
+  ) {
+    await this.access.require(actor, 'INVOICE', 'IMPORT');
     if (!file) throw new BadRequestException('Vui lòng tải lên file Excel');
     return this.invoicesService.importFromExcel(file.buffer, file.originalname);
   }

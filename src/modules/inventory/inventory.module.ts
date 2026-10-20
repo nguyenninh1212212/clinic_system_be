@@ -1,3 +1,5 @@
+import { StockReservation } from './entities/stock-reservation.entity';
+import { StockReservationsService } from './stock-reservations.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
@@ -7,9 +9,9 @@ import { Inventory } from './entities/inventory.entity';
 import { Medicine } from '../medicines/entities/medicine.entity';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Inventory, Medicine])],
+  imports: [TypeOrmModule.forFeature([Inventory, Medicine, StockReservation])],
   controllers: [InventoryController],
-  providers: [InventoryService, JwtService],
-  exports: [InventoryService],
+  providers: [InventoryService, StockReservationsService, JwtService],
+  exports: [InventoryService, StockReservationsService],
 })
 export class InventoryModule {}

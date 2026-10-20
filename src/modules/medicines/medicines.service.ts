@@ -20,7 +20,7 @@ export class MedicinesService {
   constructor(
     @InjectRepository(Medicine)
     private readonly medicineRepo: Repository<Medicine>,
-  ) { }
+  ) {}
 
   async findAll(query: MedicineQueryDto) {
     const {
@@ -76,11 +76,13 @@ export class MedicinesService {
     }
 
     if (isActive !== undefined) {
-      qb.andWhere('medicine.isActive = :isActive', { isActive: isActive === true || isActive === 'true' as any });
+      qb.andWhere('medicine.isActive = :isActive', {
+        isActive: isActive === true || isActive === ('true' as any),
+      });
     }
 
     if (lowStock !== undefined) {
-      const lowStockFilter = lowStock === true || lowStock === 'true' as any;
+      const lowStockFilter = lowStock === true || lowStock === ('true' as any);
       qb.having(
         lowStockFilter
           ? 'COALESCE(SUM(inventory.quantity), 0) <= medicine.minStockLevel'
@@ -100,6 +102,7 @@ export class MedicinesService {
         'medicine.name AS name',
         'medicine.genericName AS genericName',
         'medicine.unit AS unit',
+        'medicine.sellingPrice AS sellingPrice',
         'medicine.category AS category',
         'medicine.description AS description',
         'medicine.minStockLevel AS minStockLevel',
@@ -139,15 +142,15 @@ export class MedicinesService {
     });
 
     if (!medicine) {
-      throw new NotFoundException(
-        `Không tìm thấy thuốc ID: ${id}`,
-      );
+      throw new NotFoundException(`Không tìm thấy thuốc ID: ${id}`);
     }
 
     return medicine;
   }
 
   async create(dto: CreateMedicineDto) {
+    if ('sellingPrice' in dto)
+      throw new BadRequestException('Dùng API quản lý giá bán');
     const existing = await this.medicineRepo.findOne({
       where: {
         name: dto.name,
@@ -190,7 +193,9 @@ export class MedicinesService {
     try {
       await workbook.xlsx.load(buffer as any);
     } catch {
-      throw new BadRequestException('File Excel không hợp lệ hoặc không thể đọc được');
+      throw new BadRequestException(
+        'File Excel không hợp lệ hoặc không thể đọc được',
+      );
     }
 
     const worksheet = workbook.worksheets[0];
@@ -199,10 +204,23 @@ export class MedicinesService {
     }
 
     const headers = this.readExcelHeaders(worksheet.getRow(1));
-    const requiredHeaders = ['name', 'genericName', 'unit', 'category', 'description', 'minStockLevel', 'manufacturer', 'registrationNumber'];
-    const missingHeaders = requiredHeaders.filter((header) => !headers.has(header));
+    const requiredHeaders = [
+      'name',
+      'genericName',
+      'unit',
+      'category',
+      'description',
+      'minStockLevel',
+      'manufacturer',
+      'registrationNumber',
+    ];
+    const missingHeaders = requiredHeaders.filter(
+      (header) => !headers.has(header),
+    );
     if (missingHeaders.length) {
-      throw new BadRequestException(`Thiếu cột bắt buộc: ${missingHeaders.join(', ')}`);
+      throw new BadRequestException(
+        `Thiếu cột bắt buộc: ${missingHeaders.join(', ')}`,
+      );
     }
 
     const medicines: CreateMedicineDto[] = [];
@@ -215,13 +233,17 @@ export class MedicinesService {
       const medicine = this.parseExcelMedicine(row, headers, rowNumber);
       const normalizedName = medicine.name.toLocaleLowerCase();
       if (names.has(normalizedName)) {
-        throw new BadRequestException(`Dòng ${rowNumber}: tên thuốc bị trùng trong file`);
+        throw new BadRequestException(
+          `Dòng ${rowNumber}: tên thuốc bị trùng trong file`,
+        );
       }
       names.add(normalizedName);
 
       if (medicine.registrationNumber) {
         if (registrationNumbers.has(medicine.registrationNumber)) {
-          throw new BadRequestException(`Dòng ${rowNumber}: số đăng ký bị trùng trong file`);
+          throw new BadRequestException(
+            `Dòng ${rowNumber}: số đăng ký bị trùng trong file`,
+          );
         }
         registrationNumbers.add(medicine.registrationNumber);
       }
@@ -232,28 +254,28 @@ export class MedicinesService {
       throw new BadRequestException('File Excel không có dữ liệu thuốc');
     }
 
-await this.medicineRepo.manager.transaction(async (manager) => {
-  const repo = manager.getRepository(Medicine);
+    await this.medicineRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(Medicine);
 
-  for (const medicineDto of medicines) {
-    const existingMedicine = await repo.findOne({
-      where: {
-        name: medicineDto.name,
-      },
+      for (const medicineDto of medicines) {
+        const existingMedicine = await repo.findOne({
+          where: {
+            name: medicineDto.name,
+          },
+        });
+
+        if (existingMedicine) {
+          const medicine = await repo.preload({
+            id: existingMedicine.id,
+            ...medicineDto,
+          });
+
+          await repo.save(medicine!);
+        } else {
+          await repo.save(repo.create(medicineDto));
+        }
+      }
     });
-
-    if (existingMedicine) {
-      const medicine = await repo.preload({
-        id: existingMedicine.id,
-        ...medicineDto,
-      });
-
-      await repo.save(medicine!);
-    } else {
-      await repo.save(repo.create(medicineDto));
-    }
-  }
-});
 
     return {
       imported: medicines.length,
@@ -316,7 +338,11 @@ await this.medicineRepo.manager.transaction(async (manager) => {
     return headers;
   }
 
-  private parseExcelMedicine(row: Row, headers: Map<string, number>, rowNumber: number): CreateMedicineDto {
+  private parseExcelMedicine(
+    row: Row,
+    headers: Map<string, number>,
+    rowNumber: number,
+  ): CreateMedicineDto {
     const value = (header: string) => {
       const column = headers.get(header);
       return column ? this.readExcelCellValue(row.getCell(column).value) : '';
@@ -326,19 +352,29 @@ await this.medicineRepo.manager.transaction(async (manager) => {
     const category = value('category').toUpperCase() as MedicineCategory;
 
     if (!name || !unit || !category) {
-      throw new BadRequestException(`Dòng ${rowNumber}: name, unit và category không được để trống`);
+      throw new BadRequestException(
+        `Dòng ${rowNumber}: name, unit và category không được để trống`,
+      );
     }
     if (!Object.values(MedicineCategory).includes(category)) {
-      throw new BadRequestException(`Dòng ${rowNumber}: category "${category}" không hợp lệ`);
+      throw new BadRequestException(
+        `Dòng ${rowNumber}: category "${category}" không hợp lệ`,
+      );
     }
 
     const minStockLevelValue = value('minStockLevel');
-    const minStockLevel = minStockLevelValue ? Number(minStockLevelValue) : undefined;
+    const minStockLevel = minStockLevelValue
+      ? Number(minStockLevelValue)
+      : undefined;
     if (
       minStockLevelValue &&
-      (minStockLevel === undefined || !Number.isInteger(minStockLevel) || minStockLevel < 0)
+      (minStockLevel === undefined ||
+        !Number.isInteger(minStockLevel) ||
+        minStockLevel < 0)
     ) {
-      throw new BadRequestException(`Dòng ${rowNumber}: minStockLevel phải là số nguyên không âm`);
+      throw new BadRequestException(
+        `Dòng ${rowNumber}: minStockLevel phải là số nguyên không âm`,
+      );
     }
 
     return {
@@ -355,9 +391,10 @@ await this.medicineRepo.manager.transaction(async (manager) => {
 
   private normalizeExcelText(value: unknown): string {
     if (value === null || value === undefined) return '';
-    const text = typeof value === 'object' && value !== null && 'result' in value
-      ? String(value.result)
-      : String(value);
+    const text =
+      typeof value === 'object' && value !== null && 'result' in value
+        ? String(value.result)
+        : String(value);
     return text
       .trim()
       .normalize('NFD')
@@ -374,8 +411,12 @@ await this.medicineRepo.manager.transaction(async (manager) => {
       return String(value.result).trim();
     }
     if (typeof value === 'object' && value !== null && 'richText' in value) {
-      const richText = (value as { richText: Array<{ text: string }> }).richText;
-      return richText.map(({ text }) => text).join('').trim();
+      const richText = (value as { richText: Array<{ text: string }> })
+        .richText;
+      return richText
+        .map(({ text }) => text)
+        .join('')
+        .trim();
     }
     return String(value).trim();
   }
@@ -389,14 +430,14 @@ await this.medicineRepo.manager.transaction(async (manager) => {
   }
 
   async update(id: string, dto: UpdateMedicineDto) {
+    if ('sellingPrice' in dto)
+      throw new BadRequestException('Dùng API quản lý giá bán');
     const existing = await this.medicineRepo.findOne({
       where: { id },
     });
 
     if (!existing) {
-      throw new NotFoundException(
-        `Không tìm thấy thuốc ID: ${id}`,
-      );
+      throw new NotFoundException(`Không tìm thấy thuốc ID: ${id}`);
     }
 
     await this.medicineRepo.update(id, dto);
@@ -413,9 +454,7 @@ await this.medicineRepo.manager.transaction(async (manager) => {
     });
 
     if (!existing) {
-      throw new NotFoundException(
-        `Không tìm thấy thuốc ID: ${id}`,
-      );
+      throw new NotFoundException(`Không tìm thấy thuốc ID: ${id}`);
     }
 
     if (existing.inventories?.length) {

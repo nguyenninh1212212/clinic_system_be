@@ -5,12 +5,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Workbook, Row } from 'exceljs';
-import {
-  Between,
-  FindOptionsWhere,
-  ILike,
-  Repository,
-} from 'typeorm';
+import { Between, FindOptionsWhere, ILike, Repository } from 'typeorm';
 import { Medicine } from '../medicines/entities/medicine.entity';
 import { Inventory } from './entities/inventory.entity';
 import {
@@ -103,7 +98,18 @@ export class InventoryService {
   }
 
   async findAll(query: InventoryQueryDto) {
-    const { page = 1, limit = 10, medicineId, batchNumber, warehouseLocation, expiryFrom, expiryTo, quantity, expiringSoon, lowStock } = query;
+    const {
+      page = 1,
+      limit = 10,
+      medicineId,
+      batchNumber,
+      warehouseLocation,
+      expiryFrom,
+      expiryTo,
+      quantity,
+      expiringSoon,
+      lowStock,
+    } = query;
 
     const pageNumber = Number(page);
     const limitNumber = Number(limit);
@@ -114,10 +120,11 @@ export class InventoryService {
       where.medicineId = medicineId;
     }
     if (batchNumber) where.batchNumber = ILike(`%${batchNumber}%`);
-    if (warehouseLocation) where.warehouseLocation = ILike(`%${warehouseLocation}%`);
+    if (warehouseLocation)
+      where.warehouseLocation = ILike(`%${warehouseLocation}%`);
     if (quantity !== undefined) where.quantity = quantity;
 
-    if (expiringSoon === true || expiringSoon === 'true' as any) {
+    if (expiringSoon === true || expiringSoon === ('true' as any)) {
       const now = new Date();
       const future = new Date();
       future.setDate(future.getDate() + 30);
@@ -127,11 +134,13 @@ export class InventoryService {
     if (expiryFrom || expiryTo) {
       where.expiryDate = Between(
         expiryFrom ? new Date(expiryFrom) : new Date(0),
-        expiryTo ? new Date(`${expiryTo}T23:59:59.999`) : new Date('9999-12-31'),
+        expiryTo
+          ? new Date(`${expiryTo}T23:59:59.999`)
+          : new Date('9999-12-31'),
       );
     }
 
-    if (lowStock === true || lowStock === 'true' as any) {
+    if (lowStock === true || lowStock === ('true' as any)) {
       where.quantity = 0;
     }
 
@@ -185,6 +194,8 @@ export class InventoryService {
   }
 
   async create(dto: CreateInventoryDto) {
+    if ('reservedQuantity' in dto)
+      throw new BadRequestException('Không được thay đổi số lượng giữ hàng');
     const saved = await this.inventoryRepo.save(
       this.inventoryRepo.create({
         ...dto,
@@ -195,6 +206,8 @@ export class InventoryService {
   }
 
   async update(id: string, dto: UpdateInventoryDto) {
+    if ('reservedQuantity' in dto)
+      throw new BadRequestException('Không được thay đổi số lượng giữ hàng');
     const existing = await this.inventoryRepo.findOne({ where: { id } });
     if (!existing)
       throw new NotFoundException(`Không tìm thấy lô hàng ID: ${id}`);
@@ -203,15 +216,17 @@ export class InventoryService {
   }
 
   async adjustStock(id: string, delta: number) {
-    const existing = await this.inventoryRepo.findOne({ where: { id } });
-    if (!existing)
-      throw new NotFoundException(`Không tìm thấy lô hàng ID: ${id}`);
-    const newQty = existing.quantity + delta;
-    if (newQty < 0)
+    if (!Number.isSafeInteger(delta))
+      throw new BadRequestException('Số lượng điều chỉnh không hợp lệ');
+    const rows = await this.inventoryRepo.query(
+      `UPDATE inventories SET quantity=quantity+$2,updated_at=now()
+      WHERE id=$1 AND quantity+$2 >= reserved_quantity RETURNING id`,
+      [id, delta],
+    );
+    if (!rows.length)
       throw new BadRequestException(
-        `Tồn kho không đủ. Hiện có: ${existing.quantity}`,
+        'Lô không tồn tại hoặc không đủ tồn kho chưa giữ',
       );
-    await this.inventoryRepo.update(id, { quantity: newQty });
     return this.findById(id);
   }
 
@@ -282,7 +297,9 @@ export class InventoryService {
     try {
       await workbook.xlsx.load(buffer as any);
     } catch {
-      throw new BadRequestException('File Excel không hợp lệ hoặc không thể đọc được');
+      throw new BadRequestException(
+        'File Excel không hợp lệ hoặc không thể đọc được',
+      );
     }
 
     const worksheet = workbook.worksheets[0];
@@ -292,9 +309,13 @@ export class InventoryService {
 
     const headers = this.readExcelHeaders(worksheet.getRow(1));
     const requiredHeaders = ['medicineId', 'quantity'];
-    const missingHeaders = requiredHeaders.filter((header) => !headers.has(header));
+    const missingHeaders = requiredHeaders.filter(
+      (header) => !headers.has(header),
+    );
     if (missingHeaders.length) {
-      throw new BadRequestException(`Thiếu cột bắt buộc: ${missingHeaders.join(', ')}`);
+      throw new BadRequestException(
+        `Thiếu cột bắt buộc: ${missingHeaders.join(', ')}`,
+      );
     }
 
     const rows: ImportInventoryRow[] = [];
@@ -313,49 +334,62 @@ export class InventoryService {
         .map((row) => ({ name: row.medicineName as string })),
     });
     const medicineByName = new Map(
-      medicines.map((medicine) => [medicine.name.toLocaleLowerCase(), medicine]),
+      medicines.map((medicine) => [
+        medicine.name.toLocaleLowerCase(),
+        medicine,
+      ]),
     );
 
-    const created = await this.inventoryRepo.manager.transaction(async (manager) => {
-      const repo = manager.getRepository(Inventory);
-      const saved: Inventory[] = [];
+    const created = await this.inventoryRepo.manager.transaction(
+      async (manager) => {
+        const repo = manager.getRepository(Inventory);
+        const saved: Inventory[] = [];
 
-      for (const [index, row] of rows.entries()) {
-        let medicineId = row.medicineId;
+        for (const [index, row] of rows.entries()) {
+          let medicineId = row.medicineId;
 
-        if (!medicineId && row.medicineName) {
-          const medicine = medicineByName.get(row.medicineName.toLocaleLowerCase());
-          if (!medicine) {
+          if (!medicineId && row.medicineName) {
+            const medicine = medicineByName.get(
+              row.medicineName.toLocaleLowerCase(),
+            );
+            if (!medicine) {
+              throw new BadRequestException(
+                `Dòng ${index + 2}: không tìm thấy thuốc "${row.medicineName}"`,
+              );
+            }
+            medicineId = medicine.id;
+          }
+
+          if (!medicineId) {
             throw new BadRequestException(
-              `Dòng ${index + 2}: không tìm thấy thuốc "${row.medicineName}"`,
+              `Dòng ${index + 2}: phải có medicineId hoặc medicineName`,
             );
           }
-          medicineId = medicine.id;
+
+          const medicine = await this.medicineRepo.findOne({
+            where: { id: medicineId },
+          });
+          if (!medicine) {
+            throw new BadRequestException(
+              `Dòng ${index + 2}: không tìm thấy thuốc ID "${medicineId}"`,
+            );
+          }
+
+          const inventory = repo.create({
+            medicineId,
+            warehouseLocation: row.warehouseLocation || undefined,
+            batchNumber: row.batchNumber || undefined,
+            expiryDate: row.expiryDate ? new Date(row.expiryDate) : undefined,
+            quantity: row.quantity,
+            unitCost: row.unitCost ?? 0,
+          });
+
+          saved.push(await repo.save(inventory));
         }
 
-        if (!medicineId) {
-          throw new BadRequestException(`Dòng ${index + 2}: phải có medicineId hoặc medicineName`);
-        }
-
-        const medicine = await this.medicineRepo.findOne({ where: { id: medicineId } });
-        if (!medicine) {
-          throw new BadRequestException(`Dòng ${index + 2}: không tìm thấy thuốc ID "${medicineId}"`);
-        }
-
-        const inventory = repo.create({
-          medicineId,
-          warehouseLocation: row.warehouseLocation || undefined,
-          batchNumber: row.batchNumber || undefined,
-          expiryDate: row.expiryDate ? new Date(row.expiryDate) : undefined,
-          quantity: row.quantity,
-          unitCost: row.unitCost ?? 0,
-        });
-
-        saved.push(await repo.save(inventory));
-      }
-
-      return saved;
-    });
+        return saved;
+      },
+    );
 
     return {
       imported: created.length,
@@ -418,10 +452,19 @@ export class InventoryService {
     const quantity = Number(quantityText);
 
     if (!medicineId && !medicineName) {
-      throw new BadRequestException(`Dòng ${rowNumber}: phải có medicineId hoặc medicineName`);
+      throw new BadRequestException(
+        `Dòng ${rowNumber}: phải có medicineId hoặc medicineName`,
+      );
     }
-    if (!quantityText || Number.isNaN(quantity) || !Number.isInteger(quantity) || quantity < 0) {
-      throw new BadRequestException(`Dòng ${rowNumber}: quantity phải là số nguyên không âm`);
+    if (
+      !quantityText ||
+      Number.isNaN(quantity) ||
+      !Number.isInteger(quantity) ||
+      quantity < 0
+    ) {
+      throw new BadRequestException(
+        `Dòng ${rowNumber}: quantity phải là số nguyên không âm`,
+      );
     }
 
     const unitCostText = value('unitCost');
@@ -430,12 +473,16 @@ export class InventoryService {
       unitCostText &&
       (unitCost === undefined || Number.isNaN(unitCost) || unitCost < 0)
     ) {
-      throw new BadRequestException(`Dòng ${rowNumber}: unitCost phải là số >= 0`);
+      throw new BadRequestException(
+        `Dòng ${rowNumber}: unitCost phải là số >= 0`,
+      );
     }
 
     const expiryDate = value('expiryDate');
     if (expiryDate && Number.isNaN(new Date(expiryDate).getTime())) {
-      throw new BadRequestException(`Dòng ${rowNumber}: expiryDate không hợp lệ`);
+      throw new BadRequestException(
+        `Dòng ${rowNumber}: expiryDate không hợp lệ`,
+      );
     }
 
     return {
@@ -451,9 +498,10 @@ export class InventoryService {
 
   private normalizeExcelText(value: unknown): string {
     if (value === null || value === undefined) return '';
-    const text = typeof value === 'object' && value !== null && 'result' in value
-      ? String(value.result)
-      : String(value);
+    const text =
+      typeof value === 'object' && value !== null && 'result' in value
+        ? String(value.result)
+        : String(value);
     return text
       .trim()
       .normalize('NFD')
@@ -470,8 +518,12 @@ export class InventoryService {
       return String(value.result).trim();
     }
     if (typeof value === 'object' && value !== null && 'richText' in value) {
-      const richText = (value as { richText: Array<{ text: string }> }).richText;
-      return richText.map(({ text }) => text).join('').trim();
+      const richText = (value as { richText: Array<{ text: string }> })
+        .richText;
+      return richText
+        .map(({ text }) => text)
+        .join('')
+        .trim();
     }
     return String(value).trim();
   }

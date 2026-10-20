@@ -15,8 +15,14 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     });
   }
 
-  async validate(_accessToken: string, _refreshToken: string, profile: Profile): Promise<SocialProfile> {
-    const email = profile.emails?.find((item) => item.verified)?.value ?? profile.emails?.[0]?.value;
+  async validate(
+    _accessToken: string,
+    _refreshToken: string,
+    profile: Profile,
+  ): Promise<SocialProfile> {
+    const email =
+      profile.emails?.find((item) => item.verified)?.value ??
+      profile.emails?.[0]?.value;
     return {
       provider: AuthProvider.GOOGLE,
       providerId: profile.id,

@@ -1,5 +1,3 @@
-
-
 export enum PositionCode {
   WH_MANAGER = 'WH_MANAGER',
   QC_MANAGER = 'QC_MANAGER',
@@ -82,11 +80,11 @@ export enum MedicineCategory {
 }
 
 export enum StockTransactionType {
-  IN = 'IN',           // Nhập kho
-  OUT = 'OUT',         // Xuất kho (cấp phát theo đơn thuốc)
+  IN = 'IN', // Nhập kho
+  OUT = 'OUT', // Xuất kho (cấp phát theo đơn thuốc)
   ADJUSTMENT = 'ADJUSTMENT', // Điều chỉnh tồn kho
   EXPIRED = 'EXPIRED', // Hủy hàng hết hạn
-  RETURN = 'RETURN',   // Trả hàng
+  RETURN = 'RETURN', // Trả hàng
 }
 
 export enum TriageLevel {
@@ -107,6 +105,12 @@ export enum PermissionAction {
 }
 
 export enum ResourceType {
+  INVOICE = 'INVOICE',
+  CASH_PAYMENT = 'CASH_PAYMENT',
+  PHARMACY = 'PHARMACY',
+  MEDICINE_PRICE = 'MEDICINE_PRICE',
+  REFUND = 'REFUND',
+  PRESCRIPTION = 'PRESCRIPTION',
   TIMESHEET = 'TIMESHEET',
   PRODUCTION = 'PRODUCTION',
   DOCUMENT = 'DOCUMENT',
@@ -126,13 +130,13 @@ export enum PharmacyPrescriptionStatus {
 }
 
 export enum PatientRelationship {
-  SELF = 'SELF',         // Chính bản thân
-  PARENT = 'PARENT',     // Cha/Mẹ
-  CHILD = 'CHILD',       // Con cái
-  SPOUSE = 'SPOUSE',     // Vợ/Chồng
+  SELF = 'SELF', // Chính bản thân
+  PARENT = 'PARENT', // Cha/Mẹ
+  CHILD = 'CHILD', // Con cái
+  SPOUSE = 'SPOUSE', // Vợ/Chồng
   GUARDIAN = 'GUARDIAN', // Người giám hộ hợp pháp
-  SIBLING = 'SIBLING',   // Anh/Chị/Em
-  OTHER = 'OTHER',       // Quan hệ khác
+  SIBLING = 'SIBLING', // Anh/Chị/Em
+  OTHER = 'OTHER', // Quan hệ khác
 }
 
 /** Mức quyền truy cập thông tin y tế */
@@ -149,12 +153,88 @@ export enum PatientAccessLevel {
 export enum AccessStatus {
   ACTIVE = 'ACTIVE',
   PENDING_APPROVAL = 'PENDING_APPROVAL', // Chờ bệnh nhân chính chủ duyệt
-  REVOKED = 'REVOKED',                   // Đã bị thu hồi
+  REVOKED = 'REVOKED', // Đã bị thu hồi
 }
 
 /** Loại booking: ai tạo lịch, tạo như thế nào */
 export enum BookingType {
-  SELF = 'SELF',                       // Tự đặt cho bản thân
-  PROXY_FAMILY = 'PROXY_FAMILY',       // Người thân đặt hộ qua app
+  SELF = 'SELF', // Tự đặt cho bản thân
+  PROXY_FAMILY = 'PROXY_FAMILY', // Người thân đặt hộ qua app
   RECEPTION_WALK_IN = 'RECEPTION_WALK_IN', // Lễ tân/bác sĩ tạo tại quầy
 }
+
+export enum PrescriptionStatus {
+  DRAFT = 'DRAFT',
+  ISSUED = 'ISSUED',
+  CANCELLED = 'CANCELLED',
+}
+export enum InvoiceStatus {
+  PENDING_PAYMENT = 'PENDING_PAYMENT',
+  PAID = 'PAID',
+  CANCELLED = 'CANCELLED',
+  REFUND_PENDING = 'REFUND_PENDING',
+  REFUNDED = 'REFUNDED',
+}
+export enum PaymentStatus {
+  PENDING = 'PENDING',
+  PROCESSING = 'PROCESSING',
+  SUCCESS = 'SUCCESS',
+  FAILED = 'FAILED',
+  EXPIRED = 'EXPIRED',
+  CANCELLED = 'CANCELLED',
+}
+export enum PaymentMethod {
+  CASH = 'CASH',
+  ZALOPAY = 'ZALOPAY',
+}
+export enum PurchaseChannel {
+  COUNTER = 'COUNTER',
+  ONLINE = 'ONLINE',
+}
+export enum DispensingStatus {
+  PENDING = 'PENDING',
+  PREPARING = 'PREPARING',
+  READY = 'READY',
+  DISPENSED = 'DISPENSED',
+  CANCELLED = 'CANCELLED',
+}
+
+export const COMMERCE_EVENTS = [
+  'PRESCRIPTION.ISSUED',
+  'INVOICE.CREATED',
+  'INVOICE.PAID',
+  'INVOICE.CANCELLED',
+  'PHARMACY.DISPENSING_REQUESTED',
+  'PHARMACY.DISPENSING_READY',
+  'PHARMACY.DISPENSING_COMPLETED',
+] as const;
+
+export const TRANSITIONS: Record<string, Record<string, readonly string[]>> = {
+  prescription: {
+    DRAFT: ['ISSUED', 'CANCELLED'],
+    ISSUED: ['CANCELLED'],
+    CANCELLED: [],
+  },
+  invoice: {
+    PENDING_PAYMENT: ['PAID', 'CANCELLED', 'REFUND_PENDING'],
+    PAID: ['REFUND_PENDING'],
+    CANCELLED: ['REFUND_PENDING'],
+    REFUND_PENDING: ['REFUNDED'],
+    REFUNDED: [],
+  },
+  payment: {
+    PENDING: ['PROCESSING', 'SUCCESS', 'FAILED', 'EXPIRED', 'CANCELLED'],
+    PROCESSING: ['SUCCESS', 'FAILED', 'EXPIRED', 'CANCELLED'],
+    FAILED: ['SUCCESS'],
+    EXPIRED: ['SUCCESS'],
+    CANCELLED: ['SUCCESS'],
+    SUCCESS: [],
+  },
+  dispensing: {
+    PENDING: ['PREPARING', 'CANCELLED'],
+    PREPARING: ['READY', 'CANCELLED'],
+    READY: ['DISPENSED', 'CANCELLED'],
+    DISPENSED: [],
+    CANCELLED: [],
+  },
+};

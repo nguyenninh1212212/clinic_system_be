@@ -30,10 +30,13 @@ export class UserPatientAccessService {
       where: query.search
         ? [
             {
+              userId,
+              isActive: true,
               patient: { fullName: ILike(`%${query.search}%`) },
             },
             {
-              createdBy: userId,
+              userId: userId,
+              isActive: true,
               ...(query.relationship && { relationship: query.relationship }),
               ...(query.isLegalGuardian !== undefined && {
                 isLegalGuardian:
@@ -44,7 +47,8 @@ export class UserPatientAccessService {
             },
           ]
         : {
-            createdBy: userId,
+            userId: userId,
+            isActive: true,
             ...(query.relationship && { relationship: query.relationship }),
             ...(query.isLegalGuardian !== undefined && {
               isLegalGuardian:
@@ -55,7 +59,7 @@ export class UserPatientAccessService {
       select: {
         id: true,
         patientId: true,
-        createdBy: true,
+        userId: true,
         createdAt: true,
         patient: {
           id: true,
@@ -112,7 +116,7 @@ export class UserPatientAccessService {
       select: {
         id: true,
         patientId: true,
-        createdBy: true,
+        userId: true,
         createdAt: true,
         user: { id: true, fullName: true, email: true, avatar: true },
       },
@@ -130,7 +134,7 @@ export class UserPatientAccessService {
     patientId: string,
   ): Promise<UserPatientAccess | null> {
     return this.accessRepo.findOne({
-      where: { createdBy: userId, patientId },
+      where: { userId: userId, patientId, isActive: true },
     });
   }
 
@@ -175,9 +179,10 @@ export class UserPatientAccessService {
 
     // Kiểm tra trùng lặp
     const existing = await this.accessRepo.findOne({
-      where: { createdBy: dto.userId, patientId: dto.patientId },
+      where: { userId: dto.userId, patientId: dto.patientId },
     });
     if (existing) {
+      existing.isActive = true;
       existing.relationship = dto.relationship;
       existing.isLegalGuardian =
         dto.isLegalGuardian ?? existing.isLegalGuardian;
@@ -186,7 +191,7 @@ export class UserPatientAccessService {
     }
 
     const newAccess = this.accessRepo.create({
-      createdBy: dto.userId,
+      userId: dto.userId,
       patientId: dto.patientId,
       relationship: dto.relationship,
       isLegalGuardian: dto.isLegalGuardian ?? false,
@@ -202,19 +207,23 @@ export class UserPatientAccessService {
    * Nhưng access_level mặc định là BOOKING_ONLY — không tự động xem bệnh án.
    */
   async grantSelfAccess(
-    createdBy: string,
+    userId: string,
     patientId: string,
     relationship: PatientRelationship,
     isLegalGuardian: boolean = false,
   ): Promise<UserPatientAccess> {
     const existing = await this.accessRepo.findOne({
-      where: { createdBy, patientId },
+      where: { userId, patientId },
     });
-    if (existing) return existing;
+    if (existing) {
+      if (!existing.isActive)
+        throw new ForbiddenException('Quyền truy cập đã bị thu hồi');
+      return existing;
+    }
 
     return this.accessRepo.save(
       this.accessRepo.create({
-        createdBy: createdBy,
+        userId: userId,
         patientId,
         relationship,
 
@@ -283,21 +292,22 @@ export class UserPatientAccessService {
       throw new ForbiddenException('Không có quyền thu hồi truy cập này');
     }
 
+    access.isActive = false;
     await this.accessRepo.save(access);
   }
 
   async createSelfAccessAfterLink(
-    createdBy: string,
+    userId: string,
     patientId: string,
   ): Promise<void> {
     const existing = await this.accessRepo.findOne({
-      where: { createdBy, patientId, relationship: PatientRelationship.SELF },
+      where: { userId, patientId, relationship: PatientRelationship.SELF },
     });
     if (existing) return;
 
     await this.accessRepo.save(
       this.accessRepo.create({
-        createdBy,
+        userId,
         patientId,
         relationship: PatientRelationship.SELF,
       }),

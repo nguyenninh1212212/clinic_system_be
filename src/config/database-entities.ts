@@ -1,3 +1,11 @@
+import { ConsumedEvent } from '../modules/commerce/commerce-workflow/entities/consumed-event.entity';
+import { OutboxEvent } from '../modules/commerce/commerce-workflow/entities/outbox-event.entity';
+import { PaymentEvent } from '../modules/payments/entities/payment-event.entity';
+import { Payment } from '../modules/payments/entities/payment.entity';
+import { Position } from '../modules/positions/entities/position.entity';
+import { PharmacyDispensing } from '../modules/pharmacy/entities/pharmacy-dispensing.entity';
+import { Refund } from '../modules/payments/entities/refund.entity';
+import { StockReservation } from '../modules/inventory/entities/stock-reservation.entity';
 import { Notification } from 'src/modules/notifications/entities/notification.entity';
 import { Permission } from 'src/modules/permissions/entities/permission.entity';
 import { UserProvider } from 'src/modules/users/entities/user-provider.entity';
@@ -22,6 +30,14 @@ import { InvoiceItem } from 'src/modules/invoices/entities/invoice-item.entity';
 import { UserPatientAccess } from 'src/modules/user_patient_access/entities/user-patient-access.entity';
 
 export const DATABASE_ENTITIES = [
+  Position,
+  OutboxEvent,
+  ConsumedEvent,
+  PaymentEvent,
+  Payment,
+  PharmacyDispensing,
+  Refund,
+  StockReservation,
   User,
   UserProvider,
   Permission,

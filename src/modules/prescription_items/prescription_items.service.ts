@@ -1,9 +1,17 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { PrescriptionStatus } from '../../core/enums/commom.enum';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ILike, Repository } from 'typeorm';
 import { PrescriptionItem } from './entities/prescription_item.entity';
 import { Prescription } from '../prescriptions/entities/prescription.entity';
-import { CreatePrescriptionItemDto, UpdatePrescriptionItemDto } from './dto/create-prescription_item.dto';
+import {
+  CreatePrescriptionItemDto,
+  UpdatePrescriptionItemDto,
+} from './dto/create-prescription_item.dto';
 import { NotificationGatewayService } from '../../gateway/notifications/notifications.service';
 
 @Injectable()
@@ -16,14 +24,28 @@ export class PrescriptionItemsService {
     private readonly notificationGateway: NotificationGatewayService,
   ) {}
 
-  async findByPrescriptionId(prescriptionId: string, query: { medicineId?: string; search?: string } = {}) {
+  async findByPrescriptionId(
+    prescriptionId: string,
+    query: { medicineId?: string; search?: string } = {},
+  ) {
     return this.itemRepo.find({
       where: query.search
         ? [
-            { prescriptionId, ...(query.medicineId && { medicineId: query.medicineId }), medicine: { name: ILike(`%${query.search}%`) } },
-            { prescriptionId, ...(query.medicineId && { medicineId: query.medicineId }), medicine: { genericName: ILike(`%${query.search}%`) } },
+            {
+              prescriptionId,
+              ...(query.medicineId && { medicineId: query.medicineId }),
+              medicine: { name: ILike(`%${query.search}%`) },
+            },
+            {
+              prescriptionId,
+              ...(query.medicineId && { medicineId: query.medicineId }),
+              medicine: { genericName: ILike(`%${query.search}%`) },
+            },
           ]
-        : { prescriptionId, ...(query.medicineId && { medicineId: query.medicineId }) },
+        : {
+            prescriptionId,
+            ...(query.medicineId && { medicineId: query.medicineId }),
+          },
       select: {
         id: true,
         prescriptionId: true,
@@ -45,47 +67,45 @@ export class PrescriptionItemsService {
       where: { id },
       relations: { medicine: true, prescription: true },
     });
-    if (!item) throw new NotFoundException(`Không tìm thấy mục đơn thuốc ID: ${id}`);
+    if (!item)
+      throw new NotFoundException(`Không tìm thấy mục đơn thuốc ID: ${id}`);
     return item;
   }
 
   async create(dto: CreatePrescriptionItemDto) {
-    const saved = await this.itemRepo.save(this.itemRepo.create(dto));
-    const item = await this.findById(saved.id);
-    await this.notifyPharmacy('ITEM_ADDED', item.prescriptionId);
-    return item;
-  }
-
-  async update(id: string, dto: UpdatePrescriptionItemDto) {
-    const existing = await this.itemRepo.findOne({ where: { id } });
-    if (!existing) throw new NotFoundException(`Không tìm thấy mục đơn thuốc ID: ${id}`);
-    await this.itemRepo.update(id, dto as any);
-    const item = await this.findById(id);
-    await this.notifyPharmacy('ITEM_UPDATED', item.prescriptionId);
-    return item;
-  }
-
-  async remove(id: string) {
-    const existing = await this.itemRepo.findOne({ where: { id } });
-    if (!existing) throw new NotFoundException(`Không tìm thấy mục đơn thuốc ID: ${id}`);
-    await this.itemRepo.delete(id);
-    await this.notifyPharmacy('ITEM_REMOVED', existing.prescriptionId);
-  }
-
-  private async notifyPharmacy(action: string, prescriptionId: string) {
-    const prescription = await this.prescriptionRepo.findOne({
-      where: { id: prescriptionId },
-      relations: {
-        examination: { appointment: { patient: true } },
-        items: { medicine: true },
-      },
+    return this.itemRepo.manager.transaction(async (manager) => {
+      await this.lockDraft(manager, dto.prescriptionId);
+      return manager
+        .getRepository(PrescriptionItem)
+        .save(manager.getRepository(PrescriptionItem).create(dto));
     });
-
-    return this.notificationGateway.sendToRoom('pharmacy', 'prescription.updated', {
-      action,
-      prescriptionId,
-      prescription,
-      message: 'Đơn thuốc vừa được cập nhật',
+  }
+  private async lockDraft(
+    manager: import('typeorm').EntityManager,
+    id: string,
+  ) {
+    const prescription = await manager.getRepository(Prescription).findOne({
+      where: { id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!prescription || prescription.status !== PrescriptionStatus.DRAFT)
+      throw new ConflictException('Chỉ sửa thuốc trên đơn nháp');
+  }
+  async update(id: string, dto: UpdatePrescriptionItemDto) {
+    const existing = await this.findById(id);
+    if (dto.prescriptionId && dto.prescriptionId !== existing.prescriptionId)
+      throw new ConflictException('Không chuyển mục thuốc sang đơn khác');
+    await this.itemRepo.manager.transaction(async (manager) => {
+      await this.lockDraft(manager, existing.prescriptionId);
+      await manager.getRepository(PrescriptionItem).update(id, dto);
+    });
+    return this.findById(id);
+  }
+  async remove(id: string) {
+    const existing = await this.findById(id);
+    await this.itemRepo.manager.transaction(async (manager) => {
+      await this.lockDraft(manager, existing.prescriptionId);
+      await manager.getRepository(PrescriptionItem).delete(id);
     });
   }
 }

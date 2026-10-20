@@ -1,9 +1,4 @@
-import {
-  Column,
-  Entity,
-  OneToMany,
-  PrimaryGeneratedColumn,
-} from 'typeorm';
+import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { BaseEntity } from '../../base/base.entity';
 import { PrescriptionItem } from '../../prescription_items/entities/prescription_item.entity';
 import { Inventory } from '../../inventory/entities/inventory.entity';
@@ -11,6 +6,14 @@ import { MedicineCategory } from 'src/core/enums/commom.enum';
 
 @Entity('medicines')
 export class Medicine extends BaseEntity {
+  @Column({
+    name: 'selling_price',
+    type: 'numeric',
+    precision: 14,
+    scale: 2,
+    nullable: true,
+  })
+  sellingPrice: string | null;
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

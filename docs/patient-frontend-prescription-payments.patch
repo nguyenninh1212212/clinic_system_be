@@ -1,0 +1,747 @@
+diff --git a/src/App.tsx b/src/App.tsx
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -1,3 +1,4 @@
++import { InvoicesPage } from '@/features/invoices/pages/InvoicesPage';
+ /**
+  * @license
+  * SPDX-License-Identifier: Apache-2.0
+@@ -9,6 +10,7 @@
+   CssBaseline,
+   Box,
+   CircularProgress,
++  Alert,
+ } from "@mui/material";
+ import { QueryClientProvider } from "@tanstack/react-query";
+ import { queryClient } from "@/api/queryClient";
+@@ -48,12 +50,15 @@
+ import { MyAppointmentsPage } from "@/features/appointments/pages/MyAppointmentsPage";
+ import { ExaminationsPage } from "@/features/examinations/pages/ExaminationsPage";
+ import { PrescriptionsPage } from "@/features/prescriptions/pages/PrescriptionsPage";
+-import { InvoicesPage } from "@/features/invoices/pages/InvoicesPage";
+ import { ApiAuditPage } from "@/features/documentation/pages/ApiAuditPage";
++
++
++import { PatientPortal } from '@/features/patient-portal/components/PatientPortal';
++import { resolveRoute } from '@/routes/access';
+ 
+ const AppContent: React.FC = () => {
+   const dispatch = useAppDispatch();
+-  const { isAuthenticated, isInitializing, accessToken } = useAppSelector(
++  const { isAuthenticated, isInitializing, accessToken, user } = useAppSelector(
+     (state) => state.auth,
+   );
+   const { currentTab } = useAppSelector((state) => state.ui);
+@@ -147,6 +152,11 @@
+     return <AuthPage />;
+   }
+ 
++  const route=resolveRoute(user?.role,window.location.pathname);
++  if(route.area==='redirect') { window.location.replace(route.path); return null; }
++  if(route.area==='denied') return <Alert severity="error">Bạn không có quyền truy cập trang này.</Alert>;
++  if(route.area==='patient') return <PatientPortal page={route.page}/>;
++
+   return (
+     <Box
+       sx={{
+diff --git a/src/types/patient.types.ts b/src/types/patient.types.ts
+--- a/src/types/patient.types.ts
++++ b/src/types/patient.types.ts
+@@ -18,7 +18,8 @@
+ export interface AccessDTO {
+   id: string;
+   patientId: string;
+-  createdBy: string;
++  createdBy?: string;
++  userId: string;
+   createdAt: string;
+   patient: {
+     id: string;
+diff --git a/src/api/demoData.ts b/src/api/demoData.ts
+--- a/src/api/demoData.ts
++++ b/src/api/demoData.ts
+@@ -45,6 +45,7 @@
+     id: 'access-001',
+     patientId: 'demo-patient-child',
+     createdBy: 'demo-user-patient-001',
++    userId: 'demo-user-patient-001',
+     createdAt: '2026-01-15T08:00:00Z',
+     patient: {
+       id: 'demo-patient-child',
+@@ -59,6 +60,7 @@
+     id: 'access-002',
+     patientId: 'demo-patient-mother',
+     createdBy: 'demo-user-patient-001',
++    userId: 'demo-user-patient-001',
+     createdAt: '2026-02-10T10:00:00Z',
+     patient: {
+       id: 'demo-patient-mother',
+diff --git a/src/services/socket.ts b/src/services/socket.ts
+--- a/src/services/socket.ts
++++ b/src/services/socket.ts
+@@ -1,3 +1,4 @@
++import { queryClient } from '@/api/queryClient';
+ import { io, Socket } from 'socket.io-client';
+ import { getApiBaseUrl } from '@/api/axios';
+ import { RealtimeNotificationPayload } from '@/types/index';
+@@ -19,7 +20,7 @@
+   }
+ 
+   const baseUrl = getApiBaseUrl();
+-  const socketUrl = `${baseUrl}/notifications`;
++  const socketUrl = new URL(baseUrl).origin;
+ 
+   try {
+     socket = io(socketUrl, {
+@@ -32,9 +33,16 @@
+       reconnectionDelay: 2000,
+     });
+ 
+-    socket.on('connect', () => {
+-      // Socket connected
+-    });
++    socket.on('connect', () => { void queryClient.invalidateQueries({queryKey:['commerce']}); });
++    const seen=new Set<string>();
++    for(const name of ['PRESCRIPTION.ISSUED','INVOICE.CREATED','INVOICE.PAID','INVOICE.CANCELLED','PHARMACY.DISPENSING_REQUESTED','PHARMACY.DISPENSING_READY','PHARMACY.DISPENSING_COMPLETED']) {
++      socket.on(name,(event:{eventId?:string})=>{
++        if(event.eventId&&seen.has(event.eventId)) return;
++        if(event.eventId) seen.add(event.eventId);
++        if(seen.size>1000) seen.clear();
++        void queryClient.invalidateQueries({queryKey:['commerce']});
++      });
++    }
+ 
+     socket.on('notification', (data: RealtimeNotificationPayload) => {
+       if (data && onNotificationReceived) {
+diff --git a/src/features/commerce/CommercePages.tsx b/src/features/commerce/CommercePages.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/features/commerce/CommercePages.tsx
+@@ -0,0 +1,390 @@
++import { useState } from "react";
++import {
++  Alert,
++  Button,
++  Chip,
++  CircularProgress,
++  Container,
++  Dialog,
++  DialogActions,
++  DialogContent,
++  DialogTitle,
++  Divider,
++  Pagination,
++  Paper,
++  Stack,
++  TextField,
++  Typography,
++} from "@mui/material";
++import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
++import { isAxiosError } from "axios";
++import {
++  commerceApi,
++  type PurchaseInvoice,
++} from "@/api/endpoints/commerce.api";
++import { useAppSelector } from "@/store/index";
++const money = (value: string | number) =>
++  new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(
++    Number(value),
++  );
++const labels: Record<string, string> = {
++  DRAFT: "Bản nháp",
++  ISSUED: "Đã phát hành",
++  PENDING_PAYMENT: "Chờ thanh toán",
++  PAID: "Đã thanh toán",
++  CANCELLED: "Đã hủy",
++  REFUND_PENDING: "Chờ hoàn tiền",
++  REFUNDED: "Đã hoàn tiền",
++  PENDING: "Chờ chuẩn bị",
++  PREPARING: "Đang chuẩn bị",
++  READY: "Sẵn sàng nhận",
++  DISPENSED: "Đã bàn giao",
++  SUCCESS: "Thành công",
++  PROCESSING: "Đang xử lý",
++  EXPIRED: "Hết hạn",
++  FAILED: "Thất bại",
++};
++const errorText = (error: unknown) =>
++  isAxiosError(error)
++    ? Array.isArray(error.response?.data?.message)
++      ? error.response.data.message.join(", ")
++      : error.response?.data?.message ||
++        "Không thể thực hiện. Vui lòng thử lại."
++    : error instanceof Error
++      ? error.message
++      : "Không thể thực hiện";
++const State = ({ value }: { value: string | null }) => (
++  <Chip
++    size="small"
++    label={value ? labels[value] || value : "Hóa đơn lịch sử"}
++  />
++);
++function useRefresh() {
++  const client = useQueryClient();
++  return () => client.invalidateQueries({ queryKey: ["commerce"] });
++}
++
++export function PatientPrescriptionPurchases({
++  patientId: providedId,
++}: {
++  patientId?: string;
++}) {
++  const profile = useAppSelector((s) => s.profile);
++  const actorId = useAppSelector((s) => s.auth.user?.id);
++  const patientId =
++    providedId || profile.activePatientId || profile.defaultPatientId || "";
++  const refresh = useRefresh();
++  const [selected, setSelected] = useState<PurchaseInvoice | null>(null);
++  const [declined, setDeclined] = useState<string[]>([]);
++  const query = useQuery({
++    queryKey: ["commerce", actorId, "prescriptions", patientId],
++    queryFn: () => commerceApi.prescriptions(patientId),
++    enabled: !!patientId,
++  });
++  const purchase = useMutation({
++    mutationFn: ({
++      id,
++      channel,
++    }: {
++      id: string;
++      channel: "COUNTER" | "ONLINE";
++    }) => commerceApi.purchase(id, channel),
++    onSuccess: (invoice) => {
++      setSelected(invoice);
++      void refresh();
++    },
++  });
++  if (!patientId)
++    return (
++      <Alert severity="info">Chọn hồ sơ bệnh nhân để xem đơn thuốc.</Alert>
++    );
++  return (
++    <Container sx={{ py: 3 }}>
++      <Stack spacing={2}>
++        <Typography variant="h5">Đơn thuốc của bạn</Typography>
++        <Typography>
++          Bạn có thể chọn mua thuốc hoặc quyết định sau. Hóa đơn chỉ được tạo
++          khi bạn xác nhận mua.
++        </Typography>
++        {query.isPending && <CircularProgress />}
++        {query.isError && (
++          <Alert severity="error">{errorText(query.error)}</Alert>
++        )}
++        {purchase.isError && (
++          <Alert severity="error">{errorText(purchase.error)}</Alert>
++        )}
++        {query.data?.data
++          .filter((p) => p.status === "ISSUED")
++          .map((p) => (
++            <Paper key={p.id} sx={{ p: 2 }}>
++              <Stack spacing={2}>
++                <Typography>
++                  Đơn ngày{" "}
++                  {p.issuedAt
++                    ? new Date(p.issuedAt).toLocaleDateString("vi-VN")
++                    : "—"}{" "}
++                  · Hạn dùng {p.validUntil || "Theo chỉ định"}
++                </Typography>
++                {p.notes && <Typography>{p.notes}</Typography>}
++                {p.items.map((item) => (
++                  <Typography key={item.id}>
++                    {item.medicine.name}: {item.quantity} {item.medicine.unit} ·{" "}
++                    {item.dosage}, {item.frequency}, {item.duration}
++                  </Typography>
++                ))}
++                {declined.includes(p.id) ? (
++                  <Alert
++                    severity="info"
++                    action={
++                      <Button
++                        onClick={() =>
++                          setDeclined((list) =>
++                            list.filter((id) => id !== p.id),
++                          )
++                        }
++                      >
++                        Chọn lại
++                      </Button>
++                    }
++                  >
++                    Chưa mua thuốc. Đơn thuốc vẫn được giữ.
++                  </Alert>
++                ) : (
++                  <Stack direction="row" sx={{ gap: 1, flexWrap: "wrap" }}>
++                    <Button
++                      disabled={purchase.isPending}
++                      onClick={() =>
++                        purchase.mutate({ id: p.id, channel: "COUNTER" })
++                      }
++                    >
++                      Xác nhận mua tại quầy
++                    </Button>
++                    <Button
++                      variant="contained"
++                      disabled={purchase.isPending}
++                      onClick={() =>
++                        purchase.mutate({ id: p.id, channel: "ONLINE" })
++                      }
++                    >
++                      Xác nhận mua online
++                    </Button>
++                    <Button
++                      onClick={() => setDeclined((list) => [...list, p.id])}
++                    >
++                      Chưa mua
++                    </Button>
++                  </Stack>
++                )}
++              </Stack>
++            </Paper>
++          ))}
++        {query.isSuccess &&
++          !query.data.data.some((p) => p.status === "ISSUED") && (
++            <Alert severity="info">Chưa có đơn thuốc đã phát hành.</Alert>
++          )}
++      </Stack>
++      <InvoiceDialog
++        key={selected?.id}
++        id={selected?.id || null}
++        onClose={() => setSelected(null)}
++      />
++    </Container>
++  );
++}
++
++function InvoiceDialog({
++  id,
++  onClose,
++}: {
++  id: string | null;
++  onClose: () => void;
++}) {
++  const actorId = useAppSelector((s) => s.auth.user?.id);
++  const refresh = useRefresh();
++  const [reason, setReason] = useState("");
++  const detail = useQuery({
++    queryKey: ["commerce", actorId, "invoice", id],
++    queryFn: () => commerceApi.invoice(id!),
++    enabled: !!id,
++    refetchInterval: (q) =>
++      ["PENDING_PAYMENT", "PAID", "REFUND_PENDING"].includes(
++        q.state.data?.status || "",
++      )
++        ? 5000
++        : false,
++  });
++  const history = useQuery({
++    queryKey: ["commerce", actorId, "payments", id],
++    queryFn: () => commerceApi.payments(id!),
++    enabled: !!id,
++    refetchInterval: id ? 5000 : false,
++  });
++  const action = useMutation({
++    mutationFn: (command: "zalopay" | "cancel" | "refund") =>
++      command === "refund"
++        ? commerceApi.refund(id!, reason)
++        : commerceApi[command](id!),
++    onSuccess: () => void refresh(),
++  });
++  const invoice = detail.data;
++  const checkout = history.data?.find(
++    (p) =>
++      p.method === "ZALOPAY" &&
++      ["PENDING", "PROCESSING"].includes(p.status) &&
++      p.checkout_url,
++  );
++  return (
++    <Dialog open={!!id} onClose={onClose} fullWidth maxWidth="md">
++      <DialogTitle>Chi tiết hóa đơn</DialogTitle>
++      <DialogContent>
++        <Stack spacing={2} sx={{ pt: 1 }}>
++          {detail.isPending && <CircularProgress />}
++          {detail.isError && (
++            <Alert severity="error">{errorText(detail.error)}</Alert>
++          )}
++          {action.isError && (
++            <Alert severity="error">{errorText(action.error)}</Alert>
++          )}
++          {invoice && (
++            <>
++              <Typography>{invoice.invoice_number}</Typography>
++              <State value={invoice.status} />
++              <Typography>Tổng tiền: {money(invoice.total_amount)}</Typography>
++              {invoice.items?.map((item) => (
++                <Typography key={item.id}>
++                  {item.description} · {item.quantity} ×{" "}
++                  {money(item.unit_price)} = {money(item.line_total)}
++                </Typography>
++              ))}
++              {invoice.dispensing && (
++                <Typography>
++                  Nhà thuốc: {labels[invoice.dispensing.status]}
++                </Typography>
++              )}
++              {invoice.status === "PENDING_PAYMENT" && (
++                <>
++                  <Alert severity="info">
++                    Thuốc được giữ trong 15 phút. Nếu quá hạn, hệ thống kiểm tra
++                    lại tồn kho. Bạn có thể thanh toán tại quầy hoặc qua
++                    ZaloPay.
++                  </Alert>
++                  <Button
++                    disabled={action.isPending}
++                    onClick={() => action.mutate("zalopay")}
++                  >
++                    Tạo / xem thanh toán ZaloPay
++                  </Button>
++                  {checkout?.checkout_url && (
++                    <Button
++                      href={checkout.checkout_url}
++                      target="_blank"
++                      rel="noopener noreferrer"
++                      variant="contained"
++                    >
++                      Mở ZaloPay để thanh toán / xem QR
++                    </Button>
++                  )}
++                  <Button
++                    disabled={action.isPending}
++                    onClick={() => action.mutate("cancel")}
++                  >
++                    Hủy hóa đơn chưa thanh toán
++                  </Button>
++                </>
++              )}
++              {invoice.status === "PAID" &&
++                invoice.dispensing?.status !== "DISPENSED" && (
++                  <>
++                    <TextField
++                      label="Lý do yêu cầu hoàn tiền"
++                      value={reason}
++                      onChange={(e) => setReason(e.target.value)}
++                      slotProps={{ htmlInput: { maxLength: 500 } }}
++                    />
++                    <Button
++                      disabled={action.isPending || !reason.trim()}
++                      onClick={() => action.mutate("refund")}
++                    >
++                      Yêu cầu hoàn tiền trước bàn giao
++                    </Button>
++                  </>
++                )}
++              <Divider />
++              <Typography variant="h6">Lịch sử giao dịch</Typography>
++              {history.isError && (
++                <Alert severity="error">{errorText(history.error)}</Alert>
++              )}
++              {history.data?.map((payment) => (
++                <Typography key={payment.id}>
++                  {payment.method} · {money(payment.amount)} ·{" "}
++                  {labels[payment.status] || payment.status}
++                </Typography>
++              ))}
++            </>
++          )}
++        </Stack>
++      </DialogContent>
++      <DialogActions>
++        <Button onClick={onClose}>Đóng</Button>
++      </DialogActions>
++    </Dialog>
++  );
++}
++export function CommerceInvoicesPage({ patientId }: { patientId: string }) {
++  const actorId = useAppSelector((s) => s.auth.user?.id);
++  const [page, setPage] = useState(1),
++    [search, setSearch] = useState(""),
++    [selected, setSelected] = useState<string | null>(null);
++  const invoices = useQuery({
++    queryKey: ["commerce", actorId, "invoices", patientId, page, search],
++    queryFn: () =>
++      commerceApi.invoices({ patientId, page, search: search || undefined }),
++    enabled: !!patientId,
++    refetchInterval: 10000,
++  });
++  return (
++    <Container sx={{ py: 3 }}>
++      <Stack spacing={2}>
++        <Typography variant="h5">Hóa đơn của bạn</Typography>
++        <TextField
++          label="Tìm hóa đơn"
++          value={search}
++          onChange={(e) => {
++            setSearch(e.target.value);
++            setPage(1);
++          }}
++        />
++        {invoices.isFetching && <CircularProgress size={20} />}
++        {invoices.isError && (
++          <Alert severity="error">{errorText(invoices.error)}</Alert>
++        )}
++        {invoices.data?.data.map((invoice) => (
++          <Paper key={invoice.id} sx={{ p: 2 }}>
++            <Stack spacing={1}>
++              <Typography>
++                {invoice.invoice_number} · {money(invoice.total_amount)}
++              </Typography>
++              <State value={invoice.status} />
++              <Button onClick={() => setSelected(invoice.id)}>
++                Chi tiết / thanh toán
++              </Button>
++            </Stack>
++          </Paper>
++        ))}
++        {invoices.isSuccess && !invoices.data.data.length && (
++          <Alert severity="info">Bạn chưa có hóa đơn.</Alert>
++        )}
++        <Pagination
++          page={page}
++          count={Math.max(1, invoices.data?.pagination.totalPages || 1)}
++          onChange={(_, p) => setPage(p)}
++        />
++      </Stack>
++      <InvoiceDialog
++        key={selected}
++        id={selected}
++        onClose={() => setSelected(null)}
++      />
++    </Container>
++  );
++}
+diff --git a/src/features/patient-portal/hooks/usePatientAccess.ts b/src/features/patient-portal/hooks/usePatientAccess.ts
+--- a/src/features/patient-portal/hooks/usePatientAccess.ts
++++ b/src/features/patient-portal/hooks/usePatientAccess.ts
+@@ -31,7 +31,7 @@
+     gcTime: 0,
+   });
+   useEffect(() => {
+-    if (!linked || query.isError || (query.isSuccess && (!query.data || query.data.createdBy !== user?.id))) {
++    if (!linked || query.isError || (query.isSuccess && (!query.data || query.data.userId !== user?.id))) {
+       const prefix = ['patient-portal', user?.id ?? '', patientId];
+       void client.cancelQueries({ queryKey: prefix, predicate: q => q.queryKey[3] !== 'access' });
+       client.removeQueries({ queryKey: prefix, predicate: q => q.queryKey[3] !== 'access' });
+diff --git a/src/features/patient-portal/pages/PatientRecordsPage.tsx b/src/features/patient-portal/pages/PatientRecordsPage.tsx
+--- a/src/features/patient-portal/pages/PatientRecordsPage.tsx
++++ b/src/features/patient-portal/pages/PatientRecordsPage.tsx
+@@ -1,3 +1,4 @@
++import { CommerceInvoicesPage, PatientPrescriptionPurchases } from '@/features/commerce/CommercePages';
+ import { Alert, Paper, Stack, Typography } from "@mui/material";
+ import { PatientPage, patientPages } from "@/routes/access";
+ import { AccessDTO } from "@/types/index";
+@@ -19,6 +20,8 @@
+   page: PatientPage;
+   profile: AccessDTO["patient"];
+ }) {
++  if(page==='prescriptions') return <PatientPrescriptionPurchases key={profile.id} patientId={profile.id}/>;
++  if(page==='invoices') return <CommerceInvoicesPage key={profile.id} patientId={profile.id}/>;
+   return (
+     <Paper sx={{ p: 3 }}>
+       <Stack spacing={2}>
+diff --git a/src/features/patient-portal/components/PatientPortal.tsx b/src/features/patient-portal/components/PatientPortal.tsx
+--- a/src/features/patient-portal/components/PatientPortal.tsx
++++ b/src/features/patient-portal/components/PatientPortal.tsx
+@@ -37,14 +37,14 @@
+     (p) =>
+       p.patientId === patientId &&
+       p.patient?.id === patientId &&
+-      p.createdBy === user?.id,
++      p.userId === user?.id,
+   );
+   const access = useCheckAccess(patientId, !!linked);
+   const allowed =
+     linked &&
+     access.isSuccess &&
+     !access.isFetching &&
+-    access.data?.createdBy === user?.id &&
++    access.data?.userId === user?.id &&
+     access.data?.patientId === patientId;
+   const logout = () => {
+     // Clear local session synchronously, even if the logout request fails.
+diff --git a/src/api/endpoints/patient-access.api.ts b/src/api/endpoints/patient-access.api.ts
+--- a/src/api/endpoints/patient-access.api.ts
++++ b/src/api/endpoints/patient-access.api.ts
+@@ -2,12 +2,12 @@
+ import { AccessDTO, ApiResponse } from '@/types/index';
+ 
+ // The current backend check returns an access record or null, not a boolean.
+-export type CheckedAccess = Pick<AccessDTO, 'id' | 'patientId' | 'createdBy'>;
++export type CheckedAccess = Pick<AccessDTO, 'id' | 'patientId' | 'userId'>;
+ export const patientAccessEndpoints = {
+   myPatients: (userId: string, signal?: AbortSignal): Promise<AccessDTO[]> =>
+     apiClient.get<ApiResponse<AccessDTO[]>>('/user-patient-access/my-patients', { signal }).then((r) => {
+       if (!Array.isArray(r.data.data)) throw new Error('Danh sách hồ sơ không đúng định dạng.');
+-      if (r.data.data.some(access => access.createdBy !== userId || access.patient?.id !== access.patientId)) {
++      if (r.data.data.some(access => access.userId !== userId || access.patient?.id !== access.patientId)) {
+         throw new Error('Danh sách hồ sơ không khớp tài khoản đăng nhập.');
+       }
+       return r.data.data;
+@@ -16,7 +16,7 @@
+     apiClient.get<ApiResponse<CheckedAccess | null>>(`/user-patient-access/check/${encodeURIComponent(patientId)}`, { signal }).then((r) => {
+       const access = r.data.data;
+       if (access === null) return null;
+-      if (!access || typeof access.id !== 'string' || access.patientId !== patientId || typeof access.createdBy !== 'string') {
++      if (!access || typeof access.id !== 'string' || access.patientId !== patientId || typeof access.userId !== 'string') {
+         throw new Error('Thông tin quyền truy cập không đúng định dạng.');
+       }
+       return access;
+diff --git a/src/api/endpoints/invoice-requests.api.ts b/src/api/endpoints/invoice-requests.api.ts
+--- a/src/api/endpoints/invoice-requests.api.ts
++++ b/src/api/endpoints/invoice-requests.api.ts
+@@ -25,7 +25,7 @@
+ export const invoiceEndpoints = {
+   list: (params: InvoiceFilters = {}): Promise<PaginatedList<InvoiceDTO>> =>
+     requireStaff()
+-      .then(() => apiClient.get('/invoices', { params: { page: 1, limit: 10, ...params } }))
++      .then(() => apiClient.get('/legacy/invoices', { params: { page: 1, limit: 10, ...params } }))
+       .then((r) => {
+         const result = r.data;
+         if (!Array.isArray(result?.data) || !result.pagination) {
+@@ -36,26 +36,26 @@
+ 
+   detail: (id: string): Promise<InvoiceDTO> =>
+     requireStaff()
+-      .then(() => apiClient.get(`/invoices/${encodeURIComponent(id)}`))
++      .then(() => apiClient.get(`/legacy/invoices/${encodeURIComponent(id)}`))
+       .then((r) => entity(r.data)),
+ 
+   create: (payload: CreateInvoicePayload): Promise<InvoiceDTO> =>
+     requireStaff()
+-      .then(() => apiClient.post('/invoices', payload))
++      .then(() => apiClient.post('/legacy/invoices', payload))
+       .then((r) => entity(r.data)),
+ 
+   importExcel: (file: File): Promise<{ message?: string }> =>
+     requireStaff().then(() => {
+       const body = new FormData();
+       body.append('file', file);
+-      return apiClient.post('/invoices/import', body, {
++      return apiClient.post('/legacy/invoices/import', body, {
+         headers: { 'Content-Type': 'multipart/form-data' },
+       });
+     }).then((r) => r.data),
+ 
+   exportExcel: (id?: string): Promise<void> =>
+     requireStaff()
+-      .then(() => apiClient.get('/invoices/export', { params: { id }, responseType: 'blob' }))
++      .then(() => apiClient.get('/legacy/invoices/export', { params: { id }, responseType: 'blob' }))
+       .then((r) => {
+         const url = URL.createObjectURL(r.data);
+         const anchor = document.createElement('a');
+diff --git a/src/api/endpoints/commerce.api.ts b/src/api/endpoints/commerce.api.ts
+new file mode 100644
+--- /dev/null
++++ b/src/api/endpoints/commerce.api.ts
+@@ -0,0 +1,101 @@
++import { apiClient } from "@/api/axios";
++
++export type InvoiceStatus =
++  "PENDING_PAYMENT" | "PAID" | "CANCELLED" | "REFUND_PENDING" | "REFUNDED";
++export interface CommerceItem {
++  id: string;
++  medicine_id: string;
++  description: string;
++  quantity: string;
++  unit_price: string;
++  line_total: string;
++}
++export interface Dispensing {
++  id: string;
++  invoice_id: string;
++  invoice_number?: string;
++  buyer_name?: string;
++  status: "PENDING" | "PREPARING" | "READY" | "DISPENSED" | "CANCELLED";
++  items?: { name: string; quantity: string }[];
++}
++export interface PurchaseInvoice {
++  id: string;
++  invoice_number: string;
++  buyer_name: string;
++  prescription_id: string | null;
++  status: InvoiceStatus | null;
++  total_amount: string;
++  purchase_channel: "COUNTER" | "ONLINE";
++  items?: CommerceItem[];
++  dispensing?: Dispensing | null;
++}
++export interface PaymentAttempt {
++  id: string;
++  method: string;
++  status: string;
++  amount: string;
++  checkout_url: string | null;
++  expires_at: string;
++  paid_at: string | null;
++}
++export interface Capabilities {
++  cash: boolean;
++  pharmacyRead: boolean;
++  pharmacyWrite: boolean;
++  price: boolean;
++  refund: boolean;
++}
++export interface PurchasePrescription {
++  id: string;
++  status: "DRAFT" | "ISSUED" | "CANCELLED";
++  issuedAt: string | null;
++  validUntil: string | null;
++  notes?: string;
++  items: {
++    id: string;
++    quantity: number;
++    dosage: string;
++    frequency: string;
++    duration: string;
++    medicine: { name: string; unit: string };
++  }[];
++}
++export const commerceApi = {
++  prescriptions: (
++    patientId: string,
++  ): Promise<{
++    data: PurchasePrescription[];
++    pagination: { totalPages: number };
++  }> =>
++    apiClient
++      .get("/prescriptions", { params: { patientId, page: 1, limit: 100 } })
++      .then((r) => r.data),
++  purchase: (
++    prescriptionId: string,
++    purchaseChannel: "COUNTER" | "ONLINE",
++  ): Promise<PurchaseInvoice> =>
++    apiClient
++      .post("/invoices", { prescriptionId, purchaseChannel })
++      .then((r) => r.data),
++  invoices: (params: {
++    patientId: string;
++    page: number;
++    search?: string;
++  }): Promise<{
++    data: PurchaseInvoice[];
++    pagination: { totalPages: number };
++  }> =>
++    apiClient
++      .get("/invoices", { params: { ...params, limit: 20 } })
++      .then((r) => r.data),
++  invoice: (id: string): Promise<PurchaseInvoice> =>
++    apiClient.get(`/invoices/${id}`).then((r) => r.data),
++  payments: (id: string): Promise<PaymentAttempt[]> =>
++    apiClient.get(`/invoices/${id}/payments`).then((r) => r.data),
++  zalopay: (id: string): Promise<PaymentAttempt> =>
++    apiClient.post(`/invoices/${id}/payments/zalopay`).then((r) => r.data),
++  cancel: (id: string) =>
++    apiClient.post(`/invoices/${id}/cancel`).then((r) => r.data),
++  refund: (id: string, reason: string) =>
++    apiClient.post(`/invoices/${id}/refunds`, { reason }).then((r) => r.data),
++};
+diff --git a/tests/patient-portal.test.ts b/tests/patient-portal.test.ts
+--- a/tests/patient-portal.test.ts
++++ b/tests/patient-portal.test.ts
+@@ -111,7 +111,7 @@
+   const { apiClient } = await import('../src/api/axios');
+   const previousAdapter = apiClient.defaults.adapter;
+   apiClient.defaults.adapter = async config => {
+-    assert.equal(config.url, '/invoices');
++    assert.equal(config.url, '/legacy/invoices');
+     assert.deepEqual(config.params, { page: 2, limit: 5, patientId: 'p1' });
+     return { data: { data: [], pagination: { page: 2, limit: 5, total: 0, totalPages: 0 } }, status: 200, statusText: 'OK', config, headers: {} };
+   };

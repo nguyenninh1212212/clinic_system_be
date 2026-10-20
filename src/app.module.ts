@@ -30,6 +30,9 @@ import { AuditLogsModule } from './modules/audit_logs/audit_logs.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { InvoicesModule } from './modules/invoices/invoices.module';
 import { UserPatientAccessModule } from './modules/user_patient_access/user-patient-access.module';
+import { PharmacyModule } from './modules/pharmacy/pharmacy.module';
+import { CommerceWorkflowModule } from './modules/commerce/commerce-workflow/commerce-workflow.module';
+import { PaymentsModule } from './modules/payments/payments.module';
 import { CurrentUserInterceptor } from './core/interceptors/current-user.interceptor';
 import { AuditLogInterceptor } from './core/interceptors/audit-log.interceptor';
 import { BaseEntitySubscriber } from './core/base/base.entity.subscriber';
@@ -43,6 +46,9 @@ const logger = new Logger('Database');
     }),
     RequestContextModule,
     RedisModule,
+    PaymentsModule,
+    PharmacyModule,
+    CommerceWorkflowModule,
 
     // Auth & Core
     UsersModule,
@@ -64,8 +70,6 @@ const logger = new Logger('Database');
     InventoryModule,
     StockTransactionsModule,
     AuditLogsModule,
-    InvoicesModule,
-    DoctorsModule,
     UserPatientAccessModule,
 
     TypeOrmModule.forRootAsync({
@@ -83,8 +87,7 @@ const logger = new Logger('Database');
         autoLoadEntities: true,
         timezone: 'Z',
 
-        synchronize:
-          configService.get<string>('NODE_ENV') === 'development',
+        synchronize: true,
 
         ssl:
           configService.get<string>('DB_SSL') === 'true'
@@ -133,4 +136,4 @@ const logger = new Logger('Database');
     },
   ],
 })
-export class AppModule { }
+export class AppModule {}

@@ -1,12 +1,25 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  Query,
+} from '@nestjs/common';
 import { ExaminationsService } from './examinations.service';
-import { CreateExaminationDto, QueryExaminationDto, UpdateExaminationDto } from './dto/create-examination.dto';
+import {
+  CreateExaminationDto,
+  QueryExaminationDto,
+  UpdateExaminationDto,
+} from './dto/create-examination.dto';
 import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 
 @Controller('examinations')
 export class ExaminationsController {
-  constructor(private readonly examinationsService: ExaminationsService) { }
+  constructor(private readonly examinationsService: ExaminationsService) {}
 
   @Post()
   create(@Body() createExaminationDto: CreateExaminationDto) {
@@ -14,9 +27,12 @@ export class ExaminationsController {
   }
 
   @Get()
-  findAll(
-    @Query() query : QueryExaminationDto
-  ) {
+  findAll(@Query() query: QueryExaminationDto) {
+    return this.examinationsService.findAll(query);
+  }
+
+  @Get()
+  findAllByPatient(@Query() query: QueryExaminationDto) {
     return this.examinationsService.findAll(query);
   }
 
@@ -36,7 +52,10 @@ export class ExaminationsController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateExaminationDto: UpdateExaminationDto) {
+  update(
+    @Param('id') id: string,
+    @Body() updateExaminationDto: UpdateExaminationDto,
+  ) {
     return this.examinationsService.update(id, updateExaminationDto);
   }
 

@@ -1,5 +1,4 @@
 import {
-  PrimaryGeneratedColumn,
   CreateDateColumn,
   UpdateDateColumn,
   Column,
@@ -7,7 +6,7 @@ import {
   JoinColumn,
   ManyToOne,
 } from 'typeorm';
-import { User } from '../users/entities/user.entity';
+import type { User } from '../users/entities/user.entity';
 
 export abstract class BaseEntity extends TypeOrmBase {
   @Column({ name: 'is_active', default: true })
@@ -31,11 +30,12 @@ export abstract class BaseEntity extends TypeOrmBase {
   @Column({ name: 'updated_by', nullable: true })
   updatedBy: string;
 
-  @ManyToOne(() => User, { eager: false, nullable: true })
+  // Resolving the target by name avoids importing a subclass while its base is loading.
+  @ManyToOne('User', { eager: false, nullable: true })
   @JoinColumn({ name: 'created_by', referencedColumnName: 'id' })
   createdByUser: User;
 
-  @ManyToOne(() => User, { eager: false, nullable: true })
+  @ManyToOne('User', { eager: false, nullable: true })
   @JoinColumn({ name: 'updated_by', referencedColumnName: 'id' })
   updatedByUser: User;
 }

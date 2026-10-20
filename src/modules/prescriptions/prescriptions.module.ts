@@ -1,3 +1,4 @@
+import { CommerceAccessModule } from '../commerce/commerce-access/commerce-access.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
@@ -8,7 +9,12 @@ import { PrescriptionItemsModule } from '../prescription_items/prescription_item
 import { NotificationsModule } from 'src/gateway/notifications/notifications.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Prescription]),PrescriptionItemsModule, NotificationsModule],
+  imports: [
+    CommerceAccessModule,
+    TypeOrmModule.forFeature([Prescription]),
+    PrescriptionItemsModule,
+    NotificationsModule,
+  ],
   controllers: [PrescriptionsController],
   providers: [PrescriptionsService, JwtService],
   exports: [PrescriptionsService],

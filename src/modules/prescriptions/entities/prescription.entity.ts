@@ -10,9 +10,12 @@ import { BaseEntity } from '../../base/base.entity';
 import { Examination } from '../../examinations/entities/examination.entity';
 import { PrescriptionItem } from '../../prescription_items/entities/prescription_item.entity';
 import { PharmacyPrescriptionStatus } from 'src/core/enums/commom.enum';
+import { PrescriptionStatus } from '../../../core/enums/commom.enum';
 
 @Entity('prescriptions')
 export class Prescription extends BaseEntity {
+  @Column({ type: 'varchar', default: PrescriptionStatus.DRAFT })
+  status: PrescriptionStatus;
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -28,7 +31,12 @@ export class Prescription extends BaseEntity {
   @Column({ name: 'valid_until', type: 'date', nullable: true })
   validUntil: Date;
 
-  @Column({ name: 'pharmacy_status', type: 'enum', enum: PharmacyPrescriptionStatus,default:PharmacyPrescriptionStatus.PROCESSING})
+  @Column({
+    name: 'pharmacy_status',
+    type: 'enum',
+    enum: PharmacyPrescriptionStatus,
+    default: PharmacyPrescriptionStatus.PROCESSING,
+  })
   pharmacyStatus: PharmacyPrescriptionStatus;
 
   @OneToOne(() => Examination, (examination) => examination.prescription, {

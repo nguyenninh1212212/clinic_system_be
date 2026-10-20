@@ -5,12 +5,35 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  IsInt,
+  Min,
+  Max,
+  IsArray,
+  ValidateNested,
 } from 'class-validator';
-import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import {
+  ApiProperty,
+  ApiPropertyOptional,
+  PartialType,
+  OmitType,
+} from '@nestjs/swagger';
 import { PharmacyPrescriptionStatus } from 'src/core/enums/commom.enum';
+import { PrescriptionStatus } from '../../../core/enums/commom.enum';
 import { BaseQuery } from 'src/modules/base/base.query';
+import { Type } from 'class-transformer';
+import { CreatePrescriptionItemDto } from '../../prescription_items/dto/create-prescription_item.dto';
+
+export class PrescriptionDraftItemDto extends OmitType(
+  CreatePrescriptionItemDto,
+  ['prescriptionId'] as const,
+) {}
 
 export class CreatePrescriptionDto {
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => PrescriptionDraftItemDto)
+  items?: PrescriptionDraftItemDto[];
   @ApiProperty({ example: 'uuid-examination' })
   @IsNotEmpty()
   @IsUUID()
@@ -32,12 +55,30 @@ export class CreatePrescriptionDto {
   validUntil?: string;
 
   @ApiPropertyOptional({ example: PharmacyPrescriptionStatus.READY })
+  @IsOptional()
   @IsEnum(PharmacyPrescriptionStatus)
   pharmacyStatus?: PharmacyPrescriptionStatus;
 }
 
-export class UpdatePrescriptionDto extends PartialType(CreatePrescriptionDto) { }
+export class UpdatePrescriptionDto extends PartialType(
+  OmitType(CreatePrescriptionDto, ['items'] as const),
+) {}
 export class QueryPrescriptionDto extends BaseQuery {
+  @IsOptional()
+  @IsEnum(PrescriptionStatus)
+  status?: PrescriptionStatus;
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  declare page: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  declare limit: number;
+  @IsOptional()
   @IsEnum(PharmacyPrescriptionStatus)
   pharmacyStatus?: PharmacyPrescriptionStatus;
   @IsOptional()
@@ -46,5 +87,4 @@ export class QueryPrescriptionDto extends BaseQuery {
   @IsOptional() @IsUUID() examinationId?: string;
   @IsOptional() @IsDateString() validUntil?: string;
   @IsOptional() @IsUUID() patientId?: string;
-
 }

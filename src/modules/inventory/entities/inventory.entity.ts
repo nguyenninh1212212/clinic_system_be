@@ -12,6 +12,8 @@ import { StockTransaction } from '../../stock_transactions/entities/stock_transa
 
 @Entity('inventories')
 export class Inventory extends BaseEntity {
+  @Column({ name: 'reserved_quantity', type: 'int', default: 0 })
+  reservedQuantity: number;
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -46,10 +48,8 @@ export class Inventory extends BaseEntity {
   @JoinColumn({ name: 'medicine_id' })
   medicine: Medicine;
 
-  @OneToMany(
-    () => StockTransaction,
-    (transaction) => transaction.inventory,
-    { eager: false },
-  )
+  @OneToMany(() => StockTransaction, (transaction) => transaction.inventory, {
+    eager: false,
+  })
   transactions: StockTransaction[];
 }

@@ -400,9 +400,13 @@ export class UsersService {
   async findOrCreateSocialUser(profile: SocialProfile): Promise<User> {
     const existingProvider = await this.userProviderRepository.findOne({
       where: { provider: profile.provider, providerId: profile.providerId },
+      relations: { user: true },
     });
 
-    if (existingProvider && existingProvider.user) {
+    if (existingProvider) {
+      if (!existingProvider.user) {
+        throw new NotFoundException('Không tìm thấy người dùng đã liên kết');
+      }
       return existingProvider.user;
     }
 

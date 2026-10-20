@@ -1,10 +1,37 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, Query } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  Patch,
+  Param,
+  Delete,
+  Query,
+  UseGuards,
+  UsePipes,
+  ValidationPipe,
+} from '@nestjs/common';
+import { JwtGuard } from 'src/core/guards/jwt.guard';
+import { ClinicalAccessGuard } from '../../core/guards/clinical-access.guard';
 import { PrescriptionItemsService } from './prescription_items.service';
-import { CreatePrescriptionItemDto, UpdatePrescriptionItemDto } from './dto/create-prescription_item.dto';
+import {
+  CreatePrescriptionItemDto,
+  UpdatePrescriptionItemDto,
+} from './dto/create-prescription_item.dto';
 
 @Controller('prescription-items')
+@UseGuards(JwtGuard, ClinicalAccessGuard)
+@UsePipes(
+  new ValidationPipe({
+    transform: true,
+    whitelist: true,
+    forbidNonWhitelisted: true,
+  }),
+)
 export class PrescriptionItemsController {
-  constructor(private readonly prescriptionItemsService: PrescriptionItemsService) { }
+  constructor(
+    private readonly prescriptionItemsService: PrescriptionItemsService,
+  ) {}
 
   @Post()
   create(@Body() createPrescriptionItemDto: CreatePrescriptionItemDto) {
@@ -17,7 +44,10 @@ export class PrescriptionItemsController {
     @Query('medicineId') medicineId?: string,
     @Query('search') search?: string,
   ) {
-    return this.prescriptionItemsService.findByPrescriptionId(prescriptionId, { medicineId, search });
+    return this.prescriptionItemsService.findByPrescriptionId(prescriptionId, {
+      medicineId,
+      search,
+    });
   }
 
   @Get(':id')
@@ -26,7 +56,10 @@ export class PrescriptionItemsController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updatePrescriptionItemDto: UpdatePrescriptionItemDto) {
+  update(
+    @Param('id') id: string,
+    @Body() updatePrescriptionItemDto: UpdatePrescriptionItemDto,
+  ) {
     return this.prescriptionItemsService.update(id, updatePrescriptionItemDto);
   }
 
