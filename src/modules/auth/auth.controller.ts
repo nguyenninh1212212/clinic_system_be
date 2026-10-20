@@ -17,13 +17,14 @@ import { UAParser } from 'ua-parser-js';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import {
-  FacebookLoginDto,
-  GoogleLoginDto,
   LinkProviderDto,
   RegisterDto,
   SetPasswordDto,
   UnlinkProviderDto,
 } from './dto/social-login.dto';
+import { FacebookOAuthGuard, GoogleOAuthGuard } from './guards/social-oauth.guard';
+import { UnauthorizedException } from '@nestjs/common';
+import { AuthProvider } from 'src/core/enums/commom.enum';
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -56,7 +57,7 @@ export class AuthController {
     @Body() body: LoginDto,
   ) {
     const clientInfo = this.extractClientInfo(req);
-    const response = await this.authService.login(body.email ?? body.phone ?? '', body.password, clientInfo);
+    const response = await this.authService.login(body.identifier?? '', body.password, clientInfo);
     setRefreshTokenCookie(res, response.refreshToken);
     return res.json({
       accessToken: response.accessToken,
@@ -80,36 +81,30 @@ export class AuthController {
     });
   }
 
-  @ApiOperation({ summary: 'Đăng nhập / Đăng ký nhanh qua Google (Tự động liên kết tài khoản)' })
-  @Post('google')
-  async loginGoogle(
-    @Req() req,
-    @Res() res: Response,
-    @Body() body: GoogleLoginDto,
-  ) {
-    const clientInfo = this.extractClientInfo(req);
-    const response = await this.authService.loginWithGoogle(body.token, clientInfo);
-    setRefreshTokenCookie(res, response.refreshToken);
-    return res.json({
-      accessToken: response.accessToken,
-      user: response.user,
-    });
+  @ApiOperation({ summary: 'Chuyển hướng đến Google để đăng nhập/đăng ký' })
+  @Get('google')
+  @UseGuards(GoogleOAuthGuard)
+  async loginGoogle() {
+    // Passport redirects to the provider before this handler runs.
   }
 
-  @ApiOperation({ summary: 'Đăng nhập / Đăng ký nhanh qua Facebook (Tự động liên kết tài khoản)' })
-  @Post('facebook')
-  async loginFacebook(
-    @Req() req,
-    @Res() res: Response,
-    @Body() body: FacebookLoginDto,
-  ) {
-    const clientInfo = this.extractClientInfo(req);
-    const response = await this.authService.loginWithFacebook(body.accessToken, clientInfo);
-    setRefreshTokenCookie(res, response.refreshToken);
-    return res.json({
-      accessToken: response.accessToken,
-      user: response.user,
-    });
+  @Get('google/callback')
+  @UseGuards(GoogleOAuthGuard)
+  async googleCallback(@Req() req, @Res() res: Response) {
+    return this.completeOAuthLogin(req, res, AuthProvider.GOOGLE);
+  }
+
+  @ApiOperation({ summary: 'Chuyển hướng đến Facebook để đăng nhập/đăng ký' })
+  @Get('facebook')
+  @UseGuards(FacebookOAuthGuard)
+  async loginFacebook() {
+    // Passport redirects to the provider before this handler runs.
+  }
+
+  @Get('facebook/callback')
+  @UseGuards(FacebookOAuthGuard)
+  async facebookCallback(@Req() req, @Res() res: Response) {
+    return this.completeOAuthLogin(req, res, AuthProvider.FACEBOOK);
   }
 
   @ApiOperation({ summary: 'Lấy thông tin người dùng hiện tại' })
@@ -152,5 +147,27 @@ export class AuthController {
   @UseGuards(JwtGuard)
   async setPassword(@Req() req, @Body() body: SetPasswordDto) {
     return this.authService.setPassword(req.user.id, body.password);
+  }
+
+  private async completeOAuthLogin(req: any, res: Response, provider: AuthProvider) {
+    this.assertOAuthState(req, res, provider);
+    const response = await this.authService.loginWithSocialProfile(
+      req.user,
+      this.extractClientInfo(req),
+    );
+    setRefreshTokenCookie(res, response.refreshToken);
+    const callbackUrl = process.env.OAUTH_SUCCESS_REDIRECT || `${process.env.FRONTEND_URL || 'http://localhost:3000'}/auth/callback`;
+    const separator = callbackUrl.includes('#') ? '&' : '#';
+    return res.redirect(`${callbackUrl}${separator}access_token=${encodeURIComponent(response.accessToken)}`);
+  }
+
+  private assertOAuthState(req: any, res: Response, provider: AuthProvider) {
+    const cookieName = `oauth_state_${provider.toLowerCase()}`;
+    const expected = req.cookies?.[cookieName];
+    const received = req.query?.state;
+    res.clearCookie(cookieName, { path: '/api/v1/auth' });
+    if (!expected || !received || expected !== received) {
+      throw new UnauthorizedException('OAuth state không hợp lệ hoặc đã hết hạn');
+    }
   }
 }

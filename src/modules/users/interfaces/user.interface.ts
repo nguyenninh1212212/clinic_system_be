@@ -4,6 +4,7 @@ export interface IUser {
   email: string;
   role: string;
   avatar?: string;
+  phone?: string;
   departmentId?: number;
   positionId?: number;
   isActive?: boolean;

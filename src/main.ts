@@ -8,7 +8,9 @@ import cookieParser from 'cookie-parser';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.setGlobalPrefix('api/v1');
-  app.connectMicroservice(getRabbitMQConsumerConfig(RABBITMQ_QUEUES.APPOINTMENT));
+  app.connectMicroservice(
+    getRabbitMQConsumerConfig(RABBITMQ_QUEUES.APPOINTMENT),
+  );
   await app.startAllMicroservices();
   app.use(cookieParser());
   const swaggerConfig = new DocumentBuilder()
@@ -20,8 +22,8 @@ async function bootstrap() {
   const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
   SwaggerModule.setup('docs', app, swaggerDocument);
   app.enableCors({
-    origin: ['http://localhost:3000','http://localhost:3001'],
-    credentials: true,  
+    origin: process.env.CORS_ORIGIN?.split(',') ?? ['http://localhost:3000'],
+    credentials: true,
   });
   await app.listen(process.env.PORT ?? 8000);
   console.log(`API running at http://localhost:${process.env.PORT}`);

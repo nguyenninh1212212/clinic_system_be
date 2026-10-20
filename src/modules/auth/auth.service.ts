@@ -204,6 +204,20 @@ export class AuthService {
     return this.issueUserSession(user, ipAddress, userAgent);
   }
 
+  /** Creates or links the local user after Passport verified the OAuth profile. */
+  async loginWithSocialProfile(
+    profile: SocialProfile,
+    { ipAddress, deviceInfo, userAgent }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
+  ): Promise<LoginResponseDto> {
+    this.loggerService.log(`Đăng nhập ${profile.provider}`, 'AuthService', { ipAddress, deviceInfo });
+    const user = await this.usersService.findOrCreateSocialUser(profile);
+    if (!user.isActive) {
+      this.loggerService.logAuthError('User không hoạt động', 'loginWithSocialProfile', { userId: user.id, email: user.email });
+      throw new ForbiddenException(Error.FORBIDDEN);
+    }
+    return this.issueUserSession(user, ipAddress, userAgent);
+  }
+
   /**
    * Link an additional provider to current logged-in user
    */
@@ -392,6 +406,7 @@ export class AuthService {
               departmentCode: user.department.departmentCode,
             }
           : null,
+          phone:user.phone
       },
       { secret: process.env.JWT_SECRET, expiresIn: '30m' },
     );
