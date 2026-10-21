@@ -1,173 +1,57 @@
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcrypt';
-import { RedisService } from 'src/core/cache/redis-cache.service';
 import { UserRole } from 'src/core/enums/commom.enum';
-import { LoggerService } from 'src/core/logger/logger.service';
+import { AccountType } from 'src/core/identity/account-type';
+import { PasswordService } from 'src/core/identity/password.service';
+import { SessionService } from 'src/core/identity/session.service';
+import { RedisService } from 'src/core/cache/redis-cache.service';
 import { UsersService } from '../users/users.service';
-import { AuthService, AuthAudience } from './auth.service';
-import { SocialAuthService } from './social-auth.service';
+import { AuthService } from './auth.service';
 
-jest.mock('bcrypt', () => ({ compare: jest.fn() }));
-jest.mock('node:crypto', () => ({ randomUUID: () => 'new-session' }));
 jest.mock('../users/users.service', () => ({ UsersService: class {} }));
-jest.mock('./social-auth.service', () => ({ SocialAuthService: class {} }));
-
-const compare = bcrypt.compare as jest.MockedFunction<
-  (password: string, hash: string) => Promise<boolean>
->;
-
-describe('Auth account audiences', () => {
-  let service: AuthService;
-  let users: {
-    findByEmail: jest.Mock;
-    findByPhone: jest.Mock;
-    register: jest.Mock;
-    registerMedical: jest.Mock;
-  };
-  let redis: { get: jest.Mock; set: jest.Mock; del: jest.Mock };
-  let jwt: { sign: jest.Mock };
-  let social: { verifyGoogleToken: jest.Mock };
-  const user = {
-    id: 'user-1',
-    email: 'user@example.com',
-    fullName: 'User',
-    role: UserRole.USER,
-    password: 'hashed',
-    isActive: true,
-  };
-
+describe('Staff password authentication', () => {
+  const user = { id: 'staff-id', email: 'staff@test.local', role: UserRole.STAFF, password: 'hash', isActive: true, authVersion: 0 };
+  const users = { findByEmail: jest.fn(), findByUsername: jest.fn(), registerMedical: jest.fn() };
+  const passwords = { compare: jest.fn() };
+  const sessions = { issue: jest.fn(), publicAccount: jest.fn() };
+  const redis = { incrementWithExpiry: jest.fn(), delStrict: jest.fn() };
+  const service = new AuthService(users as unknown as UsersService,passwords as unknown as PasswordService,sessions as unknown as SessionService,redis as unknown as RedisService);
   beforeEach(() => {
-    users = {
-      findByEmail: jest.fn().mockResolvedValue({ ...user }),
-      findByPhone: jest.fn().mockResolvedValue({ ...user }),
-      register: jest.fn().mockResolvedValue({ ...user }),
-      registerMedical: jest
-        .fn()
-        .mockResolvedValue({ ...user, role: UserRole.STAFF }),
-    };
-    redis = {
-      get: jest.fn().mockResolvedValue(null),
-      set: jest.fn().mockResolvedValue(undefined),
-      del: jest.fn().mockResolvedValue(undefined),
-    };
-    jwt = { sign: jest.fn().mockReturnValue('signed-token') };
-    social = { verifyGoogleToken: jest.fn() };
-    service = new AuthService(
-      users as unknown as UsersService,
-      jwt as unknown as JwtService,
-      redis as unknown as RedisService,
-      { log: jest.fn(), logAuthError: jest.fn() } as unknown as LoggerService,
-      social as unknown as SocialAuthService,
-    );
-    compare.mockResolvedValue(true);
+    jest.clearAllMocks();
+    users.findByEmail.mockResolvedValue({ ...user }); users.findByUsername.mockResolvedValue({ ...user });
+    passwords.compare.mockResolvedValue(true); redis.incrementWithExpiry.mockResolvedValue(1);
+    sessions.issue.mockResolvedValue({ accessToken: 'token' });
   });
-
-  afterEach(() => jest.restoreAllMocks());
-
-  it.each(
-    Object.values(UserRole).flatMap((role) =>
-      (['PATIENT', 'MEDICAL'] as AuthAudience[]).map((audience) => ({
-        role,
-        audience,
-      })),
-    ),
-  )(
-    'checks $role logging into $audience before issuing tokens',
-    async ({ role, audience }) => {
-      users.findByEmail.mockResolvedValue({ ...user, role });
-      const allowed =
-        audience === 'PATIENT'
-          ? role === UserRole.USER
-          : [
-              UserRole.ADMIN,
-              UserRole.SUPER_ADMIN,
-              UserRole.STAFF,
-              UserRole.MANAGER,
-            ].includes(role);
-      const login = service.login(user.email, 'password', {}, audience);
-      if (allowed) {
-        await expect(login).resolves.toMatchObject({
-          accessToken: 'signed-token',
-          user: { role },
-        });
-        expect(redis.set).toHaveBeenCalledWith(
-          'user_session:user-1',
-          'new-session',
-          expect.any(Number),
-        );
-      } else {
-        await expect(login).rejects.toBeInstanceOf(ForbiddenException);
-        expect(jwt.sign).not.toHaveBeenCalled();
-        expect(redis.set).not.toHaveBeenCalled();
-      }
-    },
-  );
-
-  it('supports phone login for medical staff', async () => {
-    users.findByPhone.mockResolvedValue({ ...user, role: UserRole.STAFF });
-    await expect(
-      service.login('0901234567', 'password', {}, 'MEDICAL'),
-    ).resolves.toMatchObject({ user: { role: UserRole.STAFF } });
-    expect(users.findByPhone).toHaveBeenCalledWith('0901234567');
+  it.each([UserRole.ADMIN,UserRole.SUPER_ADMIN,UserRole.MANAGER,UserRole.STAFF])('permits active internal role %s', async role => {
+    users.findByEmail.mockResolvedValue({ ...user,role });
+    await service.login(' STAFF@test.local ', 'password');
+    expect(users.findByEmail).toHaveBeenCalledWith('staff@test.local');
+    expect(sessions.issue).toHaveBeenCalledWith(AccountType.STAFF,user.id,0);
   });
-
-  it('does not issue tokens for inactive medical accounts', async () => {
-    users.findByEmail.mockResolvedValue({
-      ...user,
-      role: UserRole.STAFF,
-      isActive: false,
-    });
-    await expect(
-      service.login(user.email, 'password', {}, 'MEDICAL'),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(jwt.sign).not.toHaveBeenCalled();
+  it.each([UserRole.USER,UserRole.GUEST])('never authenticates legacy patient role %s in users', async role => {
+    users.findByEmail.mockResolvedValue({ ...user,role });
+    await expect(service.login(user.email,'password')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(sessions.issue).not.toHaveBeenCalled();
   });
-
-  it('rejects an incorrect password before checking the audience', async () => {
-    compare.mockResolvedValue(false);
-    await expect(
-      service.login(user.email, 'wrong', {}, 'MEDICAL'),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
-    expect(jwt.sign).not.toHaveBeenCalled();
+  it('supports internal usernames', async () => {
+    await service.login(' Doctor.Nguyen ','password');
+    expect(users.findByUsername).toHaveBeenCalledWith('doctor.nguyen');
   });
-
-  it('keeps legacy login restricted to patients', async () => {
-    users.findByEmail.mockResolvedValue({ ...user, role: UserRole.STAFF });
-    await expect(
-      service.login(user.email, 'password', {}),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(redis.set).not.toHaveBeenCalled();
+  it('rejects wrong passwords and OAuth-only legacy staff records', async () => {
+    passwords.compare.mockResolvedValue(false);
+    await expect(service.login(user.email,'wrong')).rejects.toBeInstanceOf(UnauthorizedException);
+    users.findByEmail.mockResolvedValue({ ...user,password: null });
+    await expect(service.login(user.email,'password')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(sessions.issue).not.toHaveBeenCalled();
   });
-
-  it('keeps social sign-in restricted to patients', async () => {
-    social.verifyGoogleToken.mockResolvedValue({});
-    Object.assign(users, {
-      findOrCreateSocialUser: jest
-        .fn()
-        .mockResolvedValue({ ...user, role: UserRole.STAFF }),
-    });
-    await expect(
-      service.loginWithGoogle('google-token', {}),
-    ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(jwt.sign).not.toHaveBeenCalled();
-    expect(redis.set).not.toHaveBeenCalled();
+  it('limits password guesses before issuing any session', async () => {
+    redis.incrementWithExpiry.mockResolvedValue(11);
+    await expect(service.login(user.email,'password')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(users.findByEmail).not.toHaveBeenCalled();
   });
-
-  it('creates medical accounts without replacing the administrator session or returning passwords', async () => {
-    const dto = {
-      email: user.email,
-      password: 'Password123',
-      fullName: user.fullName,
-    };
-    await expect(service.registerMedical(dto)).resolves.toEqual({
-      id: user.id,
-      email: user.email,
-      fullName: user.fullName,
-      role: UserRole.STAFF,
-    });
-    expect(users.registerMedical).toHaveBeenCalledWith(dto);
-    expect(jwt.sign).not.toHaveBeenCalled();
-    expect(redis.set).not.toHaveBeenCalled();
+  it('creates internal accounts without creating a session for the new employee', async () => {
+    users.registerMedical.mockResolvedValue(user);
+    await service.registerMedical({ email:user.email,password:'Password123',fullName:'New Staff' });
+    expect(sessions.issue).not.toHaveBeenCalled();
+    expect(sessions.publicAccount).toHaveBeenCalledWith(user,AccountType.STAFF);
   });
 });

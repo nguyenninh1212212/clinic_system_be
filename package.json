@@ -20,7 +20,9 @@
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "migration:run": "node -r ts-node/register -r tsconfig-paths/register node_modules/typeorm/cli.js migration:run -d src/config/data-source.ts",
     "migration:show": "node -r ts-node/register -r tsconfig-paths/register node_modules/typeorm/cli.js migration:show -d src/config/data-source.ts",
-    "test:payments": "jest --config test/payments-integration.json --runInBand"
+    "test:payments": "jest --config test/payments-integration.json --runInBand",
+    "test:accounts": "jest --config test/account-split-integration.json --runInBand",
+    "migration:revert": "node -r ts-node/register -r tsconfig-paths/register node_modules/typeorm/cli.js migration:revert -d src/config/data-source.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
@@ -104,7 +106,7 @@
       "^.+\\.(t|j)s$": "ts-jest"
     },
     "transformIgnorePatterns": [
-      "/node_modules/(?!(uuid|@nestjs/typeorm|@nestjs/swagger|@nestjs/common|@nestjs/core|@nestjs/config|@nestjs/jwt)/)"
+      "/node_modules/(?!(uuid|@nestjs/typeorm|@nestjs/swagger|@nestjs/common|@nestjs/core|@nestjs/config|@nestjs/jwt|@nestjs/passport)/)"
     ],
     "collectCoverageFrom": [
       "**/*.(t|j)s"

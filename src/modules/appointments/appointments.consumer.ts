@@ -1,3 +1,4 @@
+import { AccountType } from 'src/core/identity/account-type';
 import { Controller } from '@nestjs/common';
 import { Ctx, EventPattern, Payload, RmqContext } from '@nestjs/microservices';
 import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
@@ -14,7 +15,7 @@ export class AppointmentsConsumer {
     @Payload()
     payload: {
       appointmentDto: CreateAppointmentDto;
-      bookedByUserId: string;
+      actor: { id: string; accountType: AccountType };
     },
     @Ctx() context: RmqContext,
   ) {
@@ -23,7 +24,7 @@ export class AppointmentsConsumer {
     try {
       const data = await this.appointmentsService.create(
         payload.appointmentDto,
-        payload.bookedByUserId,
+        payload.actor,
       );
 
       channel.ack(message);

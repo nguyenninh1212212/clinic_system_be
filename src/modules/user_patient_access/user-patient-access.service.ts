@@ -1,63 +1,137 @@
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { PatientRelationship, UserRole } from 'src/core/enums/commom.enum';
-import { ILike, Repository } from 'typeorm';
+import { DataSource, EntityManager, ILike, In, Not, IsNull } from 'typeorm';
+import { randomBytes } from 'node:crypto';
+import {
+  AccessStatus,
+  PatientAccessLevel,
+  PatientRelationship,
+} from 'src/core/enums/commom.enum';
+import { AccountActor, AccountType } from 'src/core/identity/account-type';
+import { secretDigest } from 'src/core/identity/session.service';
 import { Patient } from '../patients/entities/patient.entity';
+import { PatientAccount } from '../patient_accounts/entities/patient-account.entity';
+import { PatientProfileAccess } from './entities/user-patient-access.entity';
+import { ProfileLinkVerification } from './entities/profile-link-verification.entity';
 import {
   GrantAccessDto,
+  IssueProfileVerificationDto,
   MyPatientsQueryDto,
   UpdateAccessDto,
 } from './dto/user-patient-access.dto';
-import { UserPatientAccess } from './entities/user-patient-access.entity';
 
 @Injectable()
 export class UserPatientAccessService {
-  constructor(
-    @InjectRepository(UserPatientAccess)
-    private readonly accessRepo: Repository<UserPatientAccess>,
-    @InjectRepository(Patient)
-    private readonly patientRepo: Repository<Patient>,
-  ) {}
-
-  async findMyPatients(userId: string, query: MyPatientsQueryDto = {}) {
-    const data = await this.accessRepo.find({
+  constructor(private readonly db: DataSource) {}
+  private levels(level: PatientAccessLevel) {
+    return level === PatientAccessLevel.BOOKING_ONLY
+      ? Object.values(PatientAccessLevel)
+      : level === PatientAccessLevel.ADMINISTRATIVE
+        ? [PatientAccessLevel.ADMINISTRATIVE, PatientAccessLevel.FULL_ACCESS]
+        : [PatientAccessLevel.FULL_ACCESS];
+  }
+  async profileIds(
+    accountId: string,
+    level = PatientAccessLevel.FULL_ACCESS,
+    manager = this.db.manager,
+  ): Promise<string[]> {
+    const owned = await manager
+      .getRepository(Patient)
+      .find({
+        where: {
+          patientAccountId: accountId,
+          isActive: true,
+          ownershipVerifiedAt: Not(IsNull()),
+        },
+        select: { id: true },
+      });
+    const grants = await manager
+      .getRepository(PatientProfileAccess)
+      .find({
+        where: {
+          patientAccountId: accountId,
+          isActive: true,
+          status: AccessStatus.ACTIVE,
+          verifiedAt: Not(IsNull()),
+          accessLevel: In(this.levels(level)),
+          patient: { isActive: true },
+        },
+        select: { patientId: true },
+      });
+    return [
+      ...new Set([
+        ...owned.map((p) => p.id),
+        ...grants.map((a) => a.patientId),
+      ]),
+    ];
+  }
+  async assertPatientAccess(
+    actor: Pick<AccountActor, 'id' | 'accountType'>,
+    patientId: string,
+    level = PatientAccessLevel.FULL_ACCESS,
+    manager = this.db.manager,
+  ): Promise<void> {
+    if (
+      !actor ||
+      actor.accountType !== AccountType.PATIENT ||
+      !patientId ||
+      !(await this.profileIds(actor.id, level, manager)).includes(patientId)
+    )
+      throw new ForbiddenException('Không có quyền truy cập hồ sơ bệnh nhân');
+  }
+  async checkAccess(accountId: string, patientId: string) {
+    return this.db
+      .getRepository(PatientProfileAccess)
+      .findOneBy({
+        patientAccountId: accountId,
+        patientId,
+        isActive: true,
+        status: AccessStatus.ACTIVE,
+        verifiedAt: Not(IsNull()),
+      });
+  }
+  async findMyPatients(accountId: string, query: MyPatientsQueryDto = {}) {
+    const repository = this.db.getRepository(PatientProfileAccess);
+    const common = {
+      patientAccountId: accountId,
+      isActive: true,
+      status: AccessStatus.ACTIVE,
+      verifiedAt: Not(IsNull()),
+      ...(query.relationship ? { relationship: query.relationship } : {}),
+      ...(query.isLegalGuardian !== undefined
+        ? { isLegalGuardian: query.isLegalGuardian }
+        : {}),
+    };
+    const data = await repository.find({
       where: query.search
         ? [
             {
-              userId,
-              isActive: true,
-              patient: { fullName: ILike(`%${query.search}%`) },
+              ...common,
+              patient: { isActive: true, fullName: ILike(`%${query.search}%`) },
             },
             {
-              userId: userId,
-              isActive: true,
-              ...(query.relationship && { relationship: query.relationship }),
-              ...(query.isLegalGuardian !== undefined && {
-                isLegalGuardian:
-                  query.isLegalGuardian === true ||
-                  query.isLegalGuardian === ('true' as any),
-              }),
-              patient: { patientCode: ILike(`%${query.search}%`) },
+              ...common,
+              patient: {
+                isActive: true,
+                patientCode: ILike(`%${query.search}%`),
+              },
             },
           ]
-        : {
-            userId: userId,
-            isActive: true,
-            ...(query.relationship && { relationship: query.relationship }),
-            ...(query.isLegalGuardian !== undefined && {
-              isLegalGuardian:
-                query.isLegalGuardian === true ||
-                query.isLegalGuardian === ('true' as any),
-            }),
-          },
+        : { ...common, patient: { isActive: true } },
+      relations: { patient: true },
       select: {
         id: true,
         patientId: true,
-        userId: true,
+        patientAccountId: true,
+        relationship: true,
+        accessLevel: true,
+        status: true,
+        isLegalGuardian: true,
         createdAt: true,
         patient: {
           id: true,
@@ -65,250 +139,243 @@ export class UserPatientAccessService {
           fullName: true,
           dateOfBirth: true,
           gender: true,
-          phone: true,
         },
       },
-      relations: { patient: true },
       order: { createdAt: 'DESC' },
     });
     return data;
   }
-
-  async findAccessorsOfPatient(
+  private async assertCanManage(
+    actor: AccountActor,
     patientId: string,
-    query: MyPatientsQueryDto = {},
+    manager = this.db.manager,
   ) {
-    return this.accessRepo.find({
-      where: query.search
-        ? [
-            {
-              patientId,
-              ...(query.relationship && { relationship: query.relationship }),
-              ...(query.isLegalGuardian !== undefined && {
-                isLegalGuardian:
-                  query.isLegalGuardian === true ||
-                  query.isLegalGuardian === ('true' as any),
-              }),
-              user: { fullName: ILike(`%${query.search}%`) },
-            },
-            {
-              patientId,
-              ...(query.relationship && { relationship: query.relationship }),
-              ...(query.isLegalGuardian !== undefined && {
-                isLegalGuardian:
-                  query.isLegalGuardian === true ||
-                  query.isLegalGuardian === ('true' as any),
-              }),
-              user: { email: ILike(`%${query.search}%`) },
-            },
-          ]
-        : {
-            patientId,
-            ...(query.relationship && { relationship: query.relationship }),
-            ...(query.isLegalGuardian !== undefined && {
-              isLegalGuardian:
-                query.isLegalGuardian === true ||
-                query.isLegalGuardian === ('true' as any),
-            }),
-          },
-      select: {
-        id: true,
-        patientId: true,
-        userId: true,
-        createdAt: true,
-        user: { id: true, fullName: true, email: true, avatar: true },
-      },
-      relations: { user: true },
-      order: { createdAt: 'DESC' },
-    });
-  }
-
-  /**
-   * Kiểm tra User có quyền truy cập vào một hồ sơ Patient không.
-   * Trả về bản ghi access nếu có, null nếu không có.
-   */
-  async checkAccess(
-    userId: string,
-    patientId: string,
-  ): Promise<UserPatientAccess | null> {
-    return this.accessRepo.findOne({
-      where: { userId: userId, patientId, isActive: true },
-    });
-  }
-
-  // ---------------------------------------------------------------------------
-  // Cấp quyền
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Cấp quyền truy cập hồ sơ bệnh nhân cho một User.
-   * Người gọi API phải là:
-   *   - Chính chủ của hồ sơ (patient.userId === requesterId), HOẶC
-   *   - Nhân viên y tế (STAFF/ADMIN)
-   */
-  async grantAccess(
-    dto: GrantAccessDto,
-    requesterId: string,
-    requesterRole: UserRole,
-  ): Promise<UserPatientAccess> {
-    const patient = await this.patientRepo.findOne({
-      where: { id: dto.patientId },
-    });
-    if (!patient) {
-      throw new NotFoundException(
-        `Không tìm thấy hồ sơ bệnh nhân ID: ${dto.patientId}`,
-      );
-    }
-
-    // Kiểm tra quyền cấp phát
-    const isMedicalStaff = [
-      UserRole.ADMIN,
-      UserRole.SUPER_ADMIN,
-      UserRole.STAFF,
-      UserRole.MANAGER,
-    ].includes(requesterRole);
-    const isOwner = patient.userId === requesterId;
-
-    if (!isMedicalStaff && !isOwner) {
+    if (actor.accountType === AccountType.STAFF) return;
+    if (
+      actor.accountType !== AccountType.PATIENT ||
+      !(await manager
+        .getRepository(Patient)
+        .existsBy({
+          id: patientId,
+          patientAccountId: actor.id,
+          ownershipVerifiedAt: Not(IsNull()),
+          isActive: true,
+        }))
+    )
       throw new ForbiddenException(
-        'Chỉ chính chủ hồ sơ hoặc nhân viên y tế mới có thể cấp quyền truy cập',
+        'Chỉ chính chủ đã xác minh hoặc nhân sự y tế được quản lý truy cập',
       );
-    }
-
-    // Kiểm tra trùng lặp
-    const existing = await this.accessRepo.findOne({
-      where: { userId: dto.userId, patientId: dto.patientId },
-    });
-    if (existing) {
-      existing.isActive = true;
-      existing.relationship = dto.relationship;
-      existing.isLegalGuardian =
-        dto.isLegalGuardian ?? existing.isLegalGuardian;
-      existing.note = dto.note ?? existing.note;
-      return this.accessRepo.save(existing);
-    }
-
-    const newAccess = this.accessRepo.create({
-      userId: dto.userId,
-      patientId: dto.patientId,
-      relationship: dto.relationship,
-      isLegalGuardian: dto.isLegalGuardian ?? false,
-      note: dto.note,
-    });
-
-    return this.accessRepo.save(newAccess);
   }
-
-  /**
-   * Người dùng tự cấp quyền cho mình khi đặt lịch lần đầu cho người thân.
-   * Status sẽ là ACTIVE (đặt lịch hộ không cần chờ phê duyệt từ người thân).
-   * Nhưng access_level mặc định là BOOKING_ONLY — không tự động xem bệnh án.
-   */
-  async grantSelfAccess(
-    userId: string,
-    patientId: string,
-    relationship: PatientRelationship,
-    isLegalGuardian: boolean = false,
-  ): Promise<UserPatientAccess> {
-    const existing = await this.accessRepo.findOne({
-      where: { userId, patientId },
-    });
-    if (existing) {
-      if (!existing.isActive)
-        throw new ForbiddenException('Quyền truy cập đã bị thu hồi');
-      return existing;
-    }
-
-    return this.accessRepo.save(
-      this.accessRepo.create({
-        userId: userId,
-        patientId,
-        relationship,
-
-        isLegalGuardian,
-      }),
-    );
+  async findAccessorsOfPatient(patientId: string, actor: AccountActor) {
+    await this.assertCanManage(actor, patientId);
+    return this.db
+      .getRepository(PatientProfileAccess)
+      .find({
+        where: { patientId },
+        relations: { account: true },
+        select: {
+          id: true,
+          patientId: true,
+          patientAccountId: true,
+          relationship: true,
+          accessLevel: true,
+          status: true,
+          isActive: true,
+          account: { id: true, fullName: true },
+        },
+      });
   }
-
-  // ---------------------------------------------------------------------------
-  // Cập nhật & Thu hồi quyền
-  // ---------------------------------------------------------------------------
-
-  async updateAccess(
-    accessId: string,
-    dto: UpdateAccessDto,
-    requesterId: string,
-    requesterRole: UserRole,
-  ): Promise<UserPatientAccess> {
-    const access = await this.accessRepo.findOne({
-      where: { id: accessId },
-      relations: { patient: true },
-    });
-    if (!access)
-      throw new NotFoundException('Không tìm thấy bản ghi quyền truy cập');
-
-    const isMedicalStaff = [
-      UserRole.ADMIN,
-      UserRole.SUPER_ADMIN,
-      UserRole.STAFF,
-    ].includes(requesterRole);
-    const isOwner = access.patient?.userId === requesterId;
-
-    if (!isMedicalStaff && !isOwner) {
-      throw new ForbiddenException(
-        'Không có quyền thay đổi cấu hình truy cập này',
+  async grantAccess(dto: GrantAccessDto, actor: AccountActor) {
+    return this.db.transaction(async (manager) => {
+      if (actor.accountType === AccountType.STAFF)
+        throw new BadRequestException(
+          'Nhân sự cấp quyền qua token xác minh có tham chiếu chứng cứ',
+        );
+      await this.assertCanManage(actor, dto.patientId, manager);
+      if (dto.relationship === PatientRelationship.SELF)
+        throw new BadRequestException('Liên kết chính chủ cần token xác minh');
+      if (
+        !(await manager
+          .getRepository(PatientAccount)
+          .existsBy({ id: dto.patientAccountId, isActive: true }))
+      )
+        throw new NotFoundException('Không tìm thấy tài khoản bệnh nhân');
+      const repository = manager.getRepository(PatientProfileAccess);
+      const existing = await repository.findOneBy({
+        patientAccountId: dto.patientAccountId,
+        patientId: dto.patientId,
+      });
+      if (existing?.relationship === PatientRelationship.SELF)
+        throw new ConflictException(
+          'Không thay đổi quyền chính chủ qua cấp quyền người thân',
+        );
+      return repository.save(
+        repository.create({
+          ...existing,
+          patientAccountId: dto.patientAccountId,
+          patientId: dto.patientId,
+          relationship: dto.relationship,
+          accessLevel: dto.accessLevel ?? PatientAccessLevel.BOOKING_ONLY,
+          isLegalGuardian: false,
+          note: dto.note,
+          status: AccessStatus.ACTIVE,
+          verifiedAt: new Date(),
+          verifiedByStaffId: null,
+          isActive: true,
+        }),
       );
-    }
-
-    Object.assign(access, dto);
-    return this.accessRepo.save(access);
-  }
-
-  /**
-   * Thu hồi quyền truy cập (chính chủ thu hồi quyền của người đặt hộ).
-   */
-  async revokeAccess(
-    accessId: string,
-    requesterId: string,
-    requesterRole: UserRole,
-  ): Promise<void> {
-    const access = await this.accessRepo.findOne({
-      where: { id: accessId },
-      relations: { patient: true },
     });
-    if (!access)
-      throw new NotFoundException('Không tìm thấy bản ghi quyền truy cập');
-
-    const isMedicalStaff = [
-      UserRole.ADMIN,
-      UserRole.SUPER_ADMIN,
-      UserRole.STAFF,
-    ].includes(requesterRole);
-    const isOwner = access.patient?.userId === requesterId;
-
-    if (!isMedicalStaff && !isOwner) {
-      throw new ForbiddenException('Không có quyền thu hồi truy cập này');
-    }
-
-    access.isActive = false;
-    await this.accessRepo.save(access);
   }
-
-  async createSelfAccessAfterLink(
-    userId: string,
+  async updateAccess(id: string, dto: UpdateAccessDto, actor: AccountActor) {
+    return this.db.transaction(async (manager) => {
+      const repository = manager.getRepository(PatientProfileAccess);
+      const access = await repository.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!access) throw new NotFoundException('Không tìm thấy quyền');
+      await this.assertCanManage(actor, access.patientId, manager);
+      if (
+        access.relationship === PatientRelationship.SELF ||
+        dto.relationship === PatientRelationship.SELF
+      )
+        throw new BadRequestException(
+          'Không cập nhật liên kết chính chủ bằng API này',
+        );
+      Object.assign(access, {
+        ...(dto.relationship ? { relationship: dto.relationship } : {}),
+        ...(dto.accessLevel ? { accessLevel: dto.accessLevel } : {}),
+        ...(dto.note !== undefined ? { note: dto.note } : {}),
+      });
+      if (
+        actor.accountType === AccountType.STAFF &&
+        dto.isLegalGuardian !== undefined
+      )
+        access.isLegalGuardian = dto.isLegalGuardian;
+      return repository.save(access);
+    });
+  }
+  async revokeAccess(id: string, actor: AccountActor) {
+    const repository = this.db.getRepository(PatientProfileAccess);
+    const access = await repository.findOneBy({ id });
+    if (!access) throw new NotFoundException('Không tìm thấy quyền');
+    await this.assertCanManage(actor, access.patientId);
+    if (access.relationship === PatientRelationship.SELF)
+      throw new BadRequestException(
+        'Không thu hồi liên kết chính chủ bằng API người thân',
+      );
+    await repository.update(id, {
+      isActive: false,
+      status: AccessStatus.REVOKED,
+    });
+  }
+  async issueVerification(
     patientId: string,
-  ): Promise<void> {
-    const existing = await this.accessRepo.findOne({
-      where: { userId, patientId, relationship: PatientRelationship.SELF },
-    });
-    if (existing) return;
-
-    await this.accessRepo.save(
-      this.accessRepo.create({
-        userId,
+    dto: IssueProfileVerificationDto,
+    actor: AccountActor,
+    manager = this.db.manager,
+  ) {
+    if (actor.accountType !== AccountType.STAFF)
+      throw new ForbiddenException('Chỉ nhân sự được xác minh hồ sơ');
+    if (
+      !(await manager
+        .getRepository(Patient)
+        .existsBy({ id: patientId, isActive: true })) ||
+      !(await manager
+        .getRepository(PatientAccount)
+        .existsBy({ id: dto.patientAccountId, isActive: true }))
+    )
+      throw new NotFoundException('Hồ sơ hoặc tài khoản không tồn tại');
+    const token = randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + 10 * 60_000);
+    await manager
+      .getRepository(ProfileLinkVerification)
+      .save({
         patientId,
-        relationship: PatientRelationship.SELF,
-      }),
-    );
+        patientAccountId: dto.patientAccountId,
+        relationship: dto.relationship,
+        accessLevel:
+          dto.relationship === PatientRelationship.SELF
+            ? PatientAccessLevel.FULL_ACCESS
+            : (dto.accessLevel ?? PatientAccessLevel.BOOKING_ONLY),
+        verifiedByStaffId: actor.id,
+        verificationReference: dto.verificationReference,
+        tokenDigest: secretDigest(token),
+        expiresAt,
+      });
+    return { verificationToken: token, expiresAt };
+  }
+  async redeemVerification(token: string, actor: AccountActor) {
+    if (actor.accountType !== AccountType.PATIENT)
+      throw new ForbiddenException();
+    return this.db.transaction(async (manager) => {
+      // Serialize all ownership operations for one account before locking patient/grant rows.
+      await manager
+        .getRepository(PatientAccount)
+        .findOneOrFail({
+          where: { id: actor.id, isActive: true },
+          lock: { mode: 'pessimistic_write' },
+        });
+      const verifications = manager.getRepository(ProfileLinkVerification);
+      const verification = await verifications.findOne({
+        where: { tokenDigest: secretDigest(token) },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (
+        !verification ||
+        verification.patientAccountId !== actor.id ||
+        verification.usedAt ||
+        verification.expiresAt.getTime() <= Date.now()
+      )
+        throw new BadRequestException(
+          'Token xác minh không hợp lệ hoặc đã hết hạn',
+        );
+      const patients = manager.getRepository(Patient);
+      const patient = await patients.findOne({
+        where: { id: verification.patientId, isActive: true },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!patient) throw new NotFoundException('Hồ sơ không hoạt động');
+      if (verification.relationship === PatientRelationship.SELF) {
+        if (patient.patientAccountId && patient.patientAccountId !== actor.id)
+          throw new ConflictException('Hồ sơ đã có chính chủ');
+        const other = await patients.exists({
+          where: { patientAccountId: actor.id, id: Not(patient.id) },
+        });
+        if (other)
+          throw new ConflictException('Tài khoản đã có hồ sơ chính chủ');
+        await patients.update(patient.id, {
+          patientAccountId: actor.id,
+          ownershipVerifiedAt: new Date(),
+        });
+      }
+      const grants = manager.getRepository(PatientProfileAccess);
+      const existing = await grants.findOneBy({
+        patientAccountId: actor.id,
+        patientId: patient.id,
+      });
+      if (
+        existing?.relationship === PatientRelationship.SELF &&
+        verification.relationship !== PatientRelationship.SELF
+      )
+        throw new ConflictException(
+          'Không ghi đè liên kết chính chủ bằng quan hệ người thân',
+        );
+      const access = await grants.save(
+        grants.create({
+          ...existing,
+          patientAccountId: actor.id,
+          patientId: patient.id,
+          relationship: verification.relationship,
+          accessLevel: verification.accessLevel,
+          status: AccessStatus.ACTIVE,
+          isActive: true,
+          verifiedAt: new Date(),
+          verifiedByStaffId: verification.verifiedByStaffId,
+        }),
+      );
+      await verifications.update(verification.id, { usedAt: new Date() });
+      return access;
+    });
   }
 }

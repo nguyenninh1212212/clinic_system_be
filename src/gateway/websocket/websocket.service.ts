@@ -1,65 +1,35 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
+import { AccountType } from 'src/core/identity/account-type';
+import { SessionService } from 'src/core/identity/session.service';
 
+export const accountRoom = (type: AccountType, id: string | number) => `account:${type}:${id}`;
 @Injectable()
 export class WebSocketService {
   private server: Server | null = null;
-
-  setServer(server: Server): void {
-    this.server = server;
+  private readonly logger = new Logger(WebSocketService.name);
+  constructor(private readonly sessions: SessionService) {}
+  setServer(server: Server) { this.server = server; }
+  private async deliver(room: string, event: string, data: unknown) {
+    try {
+      const sockets = await this.server?.in(room).fetchSockets() ?? [];
+      for (const socket of sockets) {
+        try {
+          const actor = await this.sessions.authenticate(socket.data.accessToken as string, [AccountType.STAFF, AccountType.PATIENT]);
+          if (socket.data.accountType !== actor.accountType || socket.data.accountId !== actor.id) throw new Error('Identity changed');
+          socket.emit(event, data);
+        } catch { socket.disconnect(true); }
+      }
+    } catch { this.logger.warn('Realtime delivery unavailable; persisted records are retained'); }
   }
-
-  private getServer(): Server {
-    if (!this.server) {
-      throw new Error('WebSocket server has not been initialized');
-    }
-
-    return this.server;
-  }
-
-  // Emit tới một user
-  emitToUser(userId: string | number, event: string, data: unknown): void {
-    this.server?.to(`user_${userId}`).emit(event, data);
-  }
-
-  // Emit tới một department
-  emitToDepartment(departmentCode: string, event: string, data: unknown): void {
-    this.server?.to(`department_${departmentCode}`).emit(event, data);
-  }
-
-  // Emit tới toàn bộ client đang kết nối
-  emitToAll(event: string, data: unknown): void {
-    this.server?.emit(event, data);
-  }
-
-  // Emit tới room cụ thể
-  sendToRoom(room: string, event: string, data: unknown): void {
-    this.server?.to(room).emit(event, data);
-  }
-
-  async joinUserRoom(client: Socket, userId: string | number): Promise<void> {
-    await client.join(`user_${userId}`);
-  }
-
-  async joinDepartmentRoom(
-    client: Socket,
-    departmentCode: string,
-  ): Promise<void> {
-    if (!departmentCode) return;
-
-    await client.join(`department_${departmentCode}`);
-  }
-
-  async leaveUserRoom(client: Socket, userId: string | number): Promise<void> {
-    await client.leave(`user_${userId}`);
-  }
-
-  async leaveDepartmentRoom(
-    client: Socket,
-    departmentCode: string,
-  ): Promise<void> {
-    if (!departmentCode) return;
-
-    await client.leave(`department_${departmentCode}`);
-  }
+  emitToAccount(type: AccountType, id: string | number, event: string, data: unknown) { return this.deliver(accountRoom(type, id), event, data); }
+  emitToUser(id: string | number, event: string, data: unknown) { return this.emitToAccount(AccountType.STAFF, id, event, data); }
+  emitToDepartment(code: string, event: string, data: unknown) { return this.deliver(`department_${code}`, event, data); }
+  emitToAll(event: string, data: unknown) { return this.deliver('accounts:STAFF', event, data); }
+  sendToRoom(room: string, event: string, data: unknown) { return this.deliver(room, event, data); }
+  async joinAccountRoom(client: Socket, type: AccountType, id: string) { await client.join(accountRoom(type, id)); }
+  async joinUserRoom(client: Socket, id: string) { await this.joinAccountRoom(client, AccountType.STAFF, id); }
+  async leaveUserRoom(client: Socket, id: string) { await client.leave(accountRoom(AccountType.STAFF, id)); }
+  async joinDepartmentRoom(client: Socket, code: string) { if (client.data.accountType === AccountType.STAFF && code) await client.join(`department_${code}`); }
+  async leaveDepartmentRoom(client: Socket, code: string) { await client.leave(`department_${code}`); }
 }

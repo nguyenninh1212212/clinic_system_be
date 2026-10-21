@@ -1,3 +1,5 @@
+import { AccountType } from 'src/core/identity/account-type';
+import { AccessStatus, PatientAccessLevel } from 'src/core/enums/commom.enum';
 import type { CommercePacket } from './commerce-workflow-event.interface';
 import { randomUUID } from 'crypto';
 import { Invoice } from '../../invoices/entities/invoice.entity';
@@ -139,19 +141,22 @@ export class CommerceWorkflowService implements OnModuleInit, OnModuleDestroy {
         }
       }
     });
+    if (!event.payload.patientId) return;
     const payload = { eventId: event.id, ...event.payload };
     const patients = await this.db.getRepository(Patient).find({
-      where: { id: event.payload.patientId, userId: Not(IsNull()) },
-      select: { id: true, userId: true },
+      where: { id: event.payload.patientId, patientAccountId: Not(IsNull()), ownershipVerifiedAt: Not(IsNull()), isActive: true },
+      select: { id: true, patientAccountId: true },
     });
     const grants = await this.db.getRepository(UserPatientAccess).find({
-      where: { patientId: event.payload.patientId, isActive: true },
-      select: { userId: true },
+      where: { patientId: event.payload.patientId, isActive: true, status: AccessStatus.ACTIVE, accessLevel: PatientAccessLevel.FULL_ACCESS, verifiedAt: Not(IsNull()), patient: { isActive: true } },
+      select: { patientAccountId: true },
     });
     const recipients = new Set([
-      ...patients.map((patient) => patient.userId),
-      ...grants.map((grant) => grant.userId),
+      ...patients.map((patient) => patient.patientAccountId!),
+      ...grants.map((grant) => grant.patientAccountId),
     ]);
+    for (const id of recipients) await this.sockets.emitToAccount(AccountType.PATIENT, id, event.type, payload);
+    const staffRecipients = new Set<string>();
     if (
       event.type.startsWith('INVOICE.') ||
       event.type.startsWith('PHARMACY.')
@@ -170,10 +175,10 @@ export class CommerceWorkflowService implements OnModuleInit, OnModuleDestroy {
         ],
         select: { id: true },
       });
-      for (const user of staff) recipients.add(user.id);
+      for (const user of staff) staffRecipients.add(user.id);
     }
-    for (const userId of recipients)
-      this.sockets.emitToUser(userId, event.type, payload);
+    for (const userId of staffRecipients)
+      await this.sockets.emitToAccount(AccountType.STAFF, userId, event.type, payload);
     if (event.type.startsWith('PHARMACY.')) {
       // Department room is assigned by the server JWT handshake, never by the client.
       this.sockets.emitToDepartment('PHARMACY', event.type, {

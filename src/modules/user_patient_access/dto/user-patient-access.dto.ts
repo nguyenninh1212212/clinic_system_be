@@ -1,82 +1,77 @@
 import {
+  IsBoolean,
   IsEnum,
   IsNotEmpty,
   IsOptional,
   IsString,
   IsUUID,
-  IsBoolean,
+  MinLength,
+  MaxLength,
+  Matches,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 import {
   ApiProperty,
   ApiPropertyOptional,
   PartialType,
   PickType,
 } from '@nestjs/swagger';
-import { PatientRelationship } from 'src/core/enums/commom.enum';
+import {
+  PatientAccessLevel,
+  PatientRelationship,
+} from 'src/core/enums/commom.enum';
 
-/** Cấp quyền truy cập hồ sơ bệnh nhân cho một User */
 export class GrantAccessDto {
-  @ApiProperty({ description: 'ID tài khoản User được cấp quyền' })
-  @IsNotEmpty()
+  @ApiProperty({ description: 'ID tài khoản bệnh nhân, không phải users.id' })
   @IsUUID()
-  userId: string;
-
-  @ApiProperty({ description: 'ID hồ sơ bệnh nhân' })
-  @IsNotEmpty()
-  @IsUUID()
-  patientId: string;
-
-  @ApiProperty({
-    enum: PatientRelationship,
-    description: 'Mối quan hệ với bệnh nhân',
-  })
-  @IsNotEmpty()
+  patientAccountId: string;
+  @ApiProperty() @IsUUID() patientId: string;
+  @ApiProperty({ enum: PatientRelationship })
   @IsEnum(PatientRelationship)
   relationship: PatientRelationship;
   @ApiPropertyOptional({
-    default: false,
-    description: 'Là người giám hộ hợp pháp không?',
+    enum: PatientAccessLevel,
+    default: PatientAccessLevel.BOOKING_ONLY,
   })
   @IsOptional()
-  @IsBoolean()
-  isLegalGuardian?: boolean;
-
-  @ApiPropertyOptional({ description: 'Ghi chú' })
-  @IsOptional()
-  @IsString()
-  note?: string;
-}
-
-/** Cập nhật mức quyền hoặc trạng thái */
-export class UpdateAccessDto extends PartialType(
-  PickType(GrantAccessDto, ['relationship', 'isLegalGuardian', 'note']),
-) {}
-
-/** DTO dùng khi người dùng tự tạo hồ sơ người thân và đặt quyền cùng lúc */
-export class CreateFamilyPatientDto {
-  /** Thông tin hồ sơ người thân */
-  fullName: string;
-  dateOfBirth?: string;
-  gender: string;
-  phone?: string;
-  address?: string;
-  identityNumber?: string;
-  insuranceCode?: string;
-  email?: string;
-
-  /** Quan hệ của người tạo với người thân */
-  @ApiProperty({ enum: PatientRelationship })
-  @IsNotEmpty()
-  @IsEnum(PatientRelationship)
-  relationship: PatientRelationship;
-
+  @IsEnum(PatientAccessLevel)
+  accessLevel?: PatientAccessLevel;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() isLegalGuardian?: boolean;
   @ApiPropertyOptional()
   @IsOptional()
-  @IsBoolean()
-  isLegalGuardian?: boolean;
+  @IsString()
+  @MaxLength(1000)
+  note?: string;
 }
-
-/** Query cho danh sách hồ sơ bệnh nhân mà user đang quản lý */
+export class UpdateAccessDto extends PartialType(
+  PickType(GrantAccessDto, [
+    'relationship',
+    'accessLevel',
+    'isLegalGuardian',
+    'note',
+  ]),
+) {}
+export class IssueProfileVerificationDto extends PickType(GrantAccessDto, [
+  'patientAccountId',
+  'relationship',
+  'accessLevel',
+]) {
+  @ApiProperty({
+    description:
+      'Tham chiếu xác minh danh tính/quan hệ tại cơ sở, không ghi giấy tờ nhạy cảm',
+  })
+  @IsString()
+  @MinLength(8)
+  @MaxLength(200)
+  verificationReference: string;
+}
+export class RedeemProfileVerificationDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(32)
+  @MaxLength(256)
+  verificationToken: string;
+}
 export class MyPatientsQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() search?: string;
   @ApiPropertyOptional({ enum: PatientRelationship })
@@ -84,4 +79,16 @@ export class MyPatientsQueryDto {
   @IsEnum(PatientRelationship)
   relationship?: PatientRelationship;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isLegalGuardian?: boolean;
+}
+
+export class RequestIdentityLinkDto {
+  @ApiProperty({ description: 'Số định danh trên hồ sơ bệnh nhân cần liên kết chính chủ' })
+  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value)
+  @IsString() @MinLength(6) @MaxLength(20)
+  identityNumber: string;
+}
+export class ConfirmIdentityLinkDto {
+  @ApiProperty() @IsUUID() challengeId: string;
+  @ApiProperty({ description: 'OTP 6 chữ số gửi tới điện thoại đã lưu trong hồ sơ' })
+  @IsString() @Matches(/^\d{6}$/) otp: string;
 }

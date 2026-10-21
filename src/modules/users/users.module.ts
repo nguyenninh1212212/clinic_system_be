@@ -6,15 +6,10 @@ import { UserProvider } from './entities/user-provider.entity';
 import { User } from './entities/user.entity';
 import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
-import { Patient } from '../patients/entities/patient.entity';
-import { PatientsModule } from '../patients/patients.module';
-import { UserPatientAccessModule } from '../user_patient_access/user-patient-access.module';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([User, Permission, UserProvider, Patient]),
-    PatientsModule,
-    UserPatientAccessModule,
+    TypeOrmModule.forFeature([User, Permission, UserProvider]),
   ],
   controllers: [UsersController],
   providers: [UsersService, JwtService],

@@ -20,6 +20,11 @@ export class BaseEntitySubscriber implements EntitySubscriberInterface<BaseEntit
     const currentUserId = (
       RequestContext.currentContext?.req as { currentUserId: string }
     )?.currentUserId;
+    const patientId = (RequestContext.currentContext?.req as { currentPatientAccountId?: string })?.currentPatientAccountId;
+    if (patientId) {
+      event.entity.createdByPatientAccountId = patientId;
+      event.entity.updatedByPatientAccountId = patientId;
+    }
     if (currentUserId) {
       event.entity.createdBy = currentUserId;
       event.entity.updatedBy = currentUserId;
@@ -32,6 +37,8 @@ export class BaseEntitySubscriber implements EntitySubscriberInterface<BaseEntit
     const currentUserId = (
       RequestContext.currentContext?.req as { currentUserId: string }
     )?.currentUserId;
+    const patientId = (RequestContext.currentContext?.req as { currentPatientAccountId?: string })?.currentPatientAccountId;
+    if (patientId && event.entity) event.entity.updatedByPatientAccountId = patientId;
     if (currentUserId && event.entity) {
       event.entity.updatedBy = currentUserId;
     }

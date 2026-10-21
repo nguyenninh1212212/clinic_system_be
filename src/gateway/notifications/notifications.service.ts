@@ -1,3 +1,4 @@
+import { AccountType } from 'src/core/identity/account-type';
 import { Injectable } from '@nestjs/common';
 import { Socket } from 'socket.io';
 
@@ -13,6 +14,10 @@ export class NotificationGatewayService {
       'notification',
       data,
     );
+  }
+
+  sendNotificationToAccount(type: AccountType, id: string, data: unknown) {
+    return this.websocketService.emitToAccount(type, id, 'notification', data);
   }
 
   sendNotificationToUser(userId: string, data: unknown) {

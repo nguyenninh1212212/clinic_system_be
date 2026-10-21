@@ -11,6 +11,7 @@ import {
   ResourceType,
 } from '../../modules/permissions/entities/permission.entity';
 import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
+import { AccountType } from '../identity/account-type';
 import { UserRole } from '../enums/commom.enum';
 import { Request } from 'express';
 
@@ -38,7 +39,7 @@ export class PermissionGuard implements CanActivate {
     const request = context.switchToHttp().getRequest<Request>();
     const user = request.user;
 
-    if (!user) {
+    if (!user || user.accountType !== AccountType.STAFF) {
       throw new ForbiddenException('Người dùng chưa được xác thực');
     }
     if (user.role === UserRole.SUPER_ADMIN) {

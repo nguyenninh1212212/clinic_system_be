@@ -1,79 +1,23 @@
 import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
-import { RedisService } from '../cache/redis-cache.service';
-import { JwtGuard } from './jwt.guard';
+import { AccountType } from '../identity/account-type';
+import { SessionService } from '../identity/session.service';
+import { AnyAccountJwtGuard, JwtGuard, PatientJwtGuard } from './jwt.guard';
 
-describe('JwtGuard', () => {
-  const payload = { id: 'user-1', sessionId: 'session-1', role: 'STAFF' };
-  let guard: JwtGuard;
-  let verifyAsync: jest.Mock;
-  let get: jest.Mock;
-
-  beforeEach(() => {
-    verifyAsync = jest.fn().mockResolvedValue(payload);
-    get = jest
-      .fn()
-      .mockImplementation((key: string) =>
-        Promise.resolve(
-          key.startsWith('user_session:') ? payload.sessionId : 'true',
-        ),
-      );
-    guard = new JwtGuard(
-      { verifyAsync } as unknown as JwtService,
-      { get } as unknown as RedisService,
-    );
+describe('Account-specific JWT guards', () => {
+  const authenticate = jest.fn();
+  const service = { authenticate } as unknown as SessionService;
+  const context = (authorization?: string) => ({ switchToHttp: () => ({ getRequest: () => ({ headers: { authorization } }) }) }) as unknown as ExecutionContext;
+  beforeEach(() => authenticate.mockReset().mockResolvedValue({ id: 'account' }));
+  it.each([undefined, '', 'Basic token', 'Bearer', 'Bearer token extra'])('rejects malformed authorization %s', async header => {
+    await expect(new JwtGuard(service).canActivate(context(header))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(authenticate).not.toHaveBeenCalled();
   });
-
-  function requestContext(authorization?: string) {
-    const request = { headers: { authorization }, user: undefined };
-    const context = {
-      switchToHttp: () => ({ getRequest: () => request }),
-    } as unknown as ExecutionContext;
-    return { request, context };
-  }
-
-  it.each([undefined, '', 'Basic token', 'Bearer'])(
-    'rejects invalid authorization %s',
-    async (header) => {
-      const { context } = requestContext(header);
-      await expect(guard.canActivate(context)).rejects.toBeInstanceOf(
-        UnauthorizedException,
-      );
-      expect(verifyAsync).not.toHaveBeenCalled();
-    },
-  );
-
-  it('sets the verified user for subsequent authorization guards', async () => {
-    const { request, context } = requestContext('Bearer valid-token');
-    await expect(guard.canActivate(context)).resolves.toBe(true);
-    expect(request.user).toEqual(payload);
-    expect(verifyAsync).toHaveBeenCalledWith('valid-token', {
-      secret: process.env.JWT_SECRET,
-    });
+  it.each([[JwtGuard,[AccountType.STAFF]], [PatientJwtGuard,[AccountType.PATIENT]], [AnyAccountJwtGuard,[AccountType.STAFF,AccountType.PATIENT]]] as const)('passes its explicit account types to the verified session service', async (Guard, types) => {
+    await expect(new Guard(service).canActivate(context('Bearer access-token'))).resolves.toBe(true);
+    expect(authenticate).toHaveBeenCalledWith('access-token',types);
   });
-
-  it('rejects expired or invalid tokens', async () => {
-    verifyAsync.mockRejectedValue(new Error('expired'));
-    await expect(
-      guard.canActivate(requestContext('Bearer token').context),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
-  });
-
-  it('rejects revoked sessions', async () => {
-    get.mockResolvedValue('different-session');
-    await expect(
-      guard.canActivate(requestContext('Bearer token').context),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
-  });
-
-  it('rejects inactive accounts', async () => {
-    get.mockImplementation((key: string) =>
-      Promise.resolve(
-        key.startsWith('user_session:') ? payload.sessionId : 'false',
-      ),
-    );
-    await expect(
-      guard.canActivate(requestContext('Bearer token').context),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
+  it('propagates revoked/wrong-type session failures', async () => {
+    authenticate.mockRejectedValue(new UnauthorizedException());
+    await expect(new PatientJwtGuard(service).canActivate(context('Bearer refresh-token'))).rejects.toBeInstanceOf(UnauthorizedException);
   });
 });

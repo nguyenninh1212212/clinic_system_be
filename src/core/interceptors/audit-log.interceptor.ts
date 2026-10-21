@@ -10,6 +10,7 @@ import { AuditLogsService } from 'src/modules/audit_logs/audit_logs.service';
 import { AuditAction } from 'src/modules/audit_logs/entities/audit_log.entity';
 import { RequestContext } from 'nestjs-request-context';
 import { AUDIT_LOG_ENTITY_KEY } from '../decorators/audit-log.decorator';
+import { AccountType } from '../identity/account-type';
 import type { Request } from 'express';
 const ACTION_BY_METHOD: Record<string, AuditAction | undefined> = {
   POST: AuditAction.CREATE,
@@ -40,11 +41,8 @@ export class AuditLogInterceptor implements NestInterceptor {
         from(
           this.auditLogsService
             .log({
-              userId:
-                request.user?.id ??
-                request.currentUserId ??
-                (RequestContext.currentContext?.req as { currentUserId: any })
-                  ?.currentUserId,
+              userId: request.user?.accountType === AccountType.STAFF ? request.user.id : undefined,
+              patientAccountId: request.user?.accountType === AccountType.PATIENT ? request.user.id : undefined,
               action,
               entityName,
               entityId:

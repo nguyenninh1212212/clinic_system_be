@@ -1,158 +1,52 @@
-import {
-  Body,
-  Controller,
-  Delete,
-  Get,
-  HttpCode,
-  HttpStatus,
-  NotFoundException,
-  Param,
-  ParseUUIDPipe,
-  Post,
-  Put,
-  Query,
-  Req,
-  UseGuards,
-} from '@nestjs/common';
-import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiParam,
-  ApiTags,
-} from '@nestjs/swagger';
-import { ApiResponse as AppResponse } from 'src/core/base/api-response';
-import { CurrentUser } from 'src/core/decorators/current-user.decorator';
-import { Roles } from 'src/core/decorators/roles.decorator';
-import { UserRole } from 'src/core/enums/commom.enum';
-import { JwtGuard } from 'src/core/guards/jwt.guard';
+import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Put, Query, Req, UseGuards, UsePipes, ValidationPipe } from '@nestjs/common';
+import type { Request } from 'express';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiResponse } from 'src/core/base/api-response';
+import { JwtGuard, PatientJwtGuard, AnyAccountJwtGuard } from 'src/core/guards/jwt.guard';
 import { RolesGuard } from 'src/core/guards/roles.guard';
-import {
-  CreatePatientDto,
-  PatientQueryDto,
-  UpdatePatientDto,
-} from './dto/create-patient.dto';
+import { Roles } from 'src/core/decorators/roles.decorator';
+import { AccountType } from 'src/core/identity/account-type';
+import { UserRole, PatientRelationship } from 'src/core/enums/commom.enum';
+import { UserPatientAccessService } from '../user_patient_access/user-patient-access.service';
+import { CreatePatientDto, PatientQueryDto, UpdatePatientDto, RequestFamilyProfileDto, VerifyProfileRequestDto } from './dto/create-patient.dto';
 import { PatientsService } from './patients.service';
-import { EventPattern, Payload, Ctx, RmqContext } from '@nestjs/microservices';
-import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
-import { JwtPayloadDto } from '../auth/dto/jwt.dto';
-import type { Channel, ConsumeMessage } from 'amqplib';
 
-@ApiTags('Patients')
-@ApiBearerAuth()
-@UseGuards(JwtGuard, RolesGuard)
-@Controller('patients')
+@ApiTags('Patients') @ApiBearerAuth() @Controller('patients')
+@UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
 export class PatientsController {
-  constructor(private readonly patientsService: PatientsService) {}
-
-  @Get()
-  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
-  @ApiOperation({ summary: 'Danh sách bệnh nhân' })
-  async findAll(@Query() query: PatientQueryDto) {
-    const result = await this.patientsService.findAll(query);
-    return result;
+  constructor(private readonly patients: PatientsService, private readonly access: UserPatientAccessService) {}
+  @Get() @UseGuards(JwtGuard)
+  list(@Query() query: PatientQueryDto) { return this.patients.findAll(query); }
+  @Get('me') @UseGuards(PatientJwtGuard)
+  async me(@Req() req: Request) { return ApiResponse.ok(await this.patients.findMe(req.user!.id)); }
+  @Post('me') @HttpCode(202) @UseGuards(PatientJwtGuard)
+  async requestProfile(@Req() req: Request, @Body() dto: CreatePatientDto) { return ApiResponse.ok(await this.patients.requestProfile(dto, req.user!.id), 'Yêu cầu hồ sơ đang chờ nhân sự xác minh, chưa cấp quyền truy cập'); }
+  @Put('me') @UseGuards(PatientJwtGuard)
+  async updateMe(@Req() req: Request, @Body() dto: UpdatePatientDto) { return ApiResponse.ok(await this.patients.updateMySelf(req.user!.id, dto)); }
+  @Post('profile-requests') @HttpCode(202) @UseGuards(PatientJwtGuard)
+  async requestFamily(@Req() req: Request, @Body() dto: RequestFamilyProfileDto) {
+    const { relationship = PatientRelationship.OTHER, ...profile } = dto;
+    if (relationship === PatientRelationship.SELF) throw new BadRequestException('Dùng /patients/me cho hồ sơ chính chủ');
+    return ApiResponse.ok(await this.patients.requestProfile(profile, req.user!.id, relationship), 'Yêu cầu hồ sơ người thân đang chờ xác minh');
   }
-
-  @Get('me')
-  @Roles(
-    UserRole.USER,
-    UserRole.ADMIN,
-    UserRole.SUPER_ADMIN,
-    UserRole.STAFF,
-    UserRole.MANAGER,
-  )
-  @ApiOperation({ summary: 'Hồ sơ bệnh nhân của tôi' })
-  async findMe(@CurrentUser('id') userId: string) {
-    const data = await this.patientsService.findMe(userId);
-    if (!data)
-      throw new NotFoundException(
-        'Chưa có hồ sơ bệnh nhân gắn với tài khoản này',
-      );
-    return AppResponse.ok(data, 'Lấy hồ sơ bệnh nhân thành công');
+  @Get('profile-requests/me') @UseGuards(PatientJwtGuard)
+  myRequests(@Req() req: Request) { return this.patients.profileRequests(req.user!.id); }
+  @Get('profile-requests') @UseGuards(JwtGuard)
+  requests() { return this.patients.profileRequests(); }
+  @Post('profile-requests/:id/verify') @UseGuards(JwtGuard)
+  verify(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body() dto: VerifyProfileRequestDto) { return this.patients.verifyProfileRequest(id, dto.patientId, dto.verificationReference, req.user!); }
+  @Get(':id') @UseGuards(AnyAccountJwtGuard)
+  async detail(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
+    if (req.user!.accountType === AccountType.PATIENT) await this.access.assertPatientAccess(req.user!, id);
+    return ApiResponse.ok(await this.patients.findById(id));
   }
-
-  @Get(':id')
-  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
-  @ApiParam({ name: 'id' })
-  @ApiOperation({ summary: 'Chi tiết bệnh nhân' })
-  async findOne(@Param('id', ParseUUIDPipe) id: string) {
-    const data = await this.patientsService.findById(id);
-    return AppResponse.ok(data);
+  @Post() @UseGuards(JwtGuard)
+  async create(@Body() dto: CreatePatientDto) { return ApiResponse.created(await this.patients.create(dto)); }
+  @Put(':id') @UseGuards(AnyAccountJwtGuard)
+  async update(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdatePatientDto) {
+    if (req.user!.accountType === AccountType.PATIENT) await this.access.assertPatientAccess(req.user!, id);
+    return ApiResponse.ok(await this.patients.update(id, dto));
   }
-
-  @Post()
-  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.USER)
-  @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Đăng ký bệnh nhân mới' })
-  async create(@Body() dto: CreatePatientDto) {
-    const data = await this.patientsService.create(dto);
-    return AppResponse.created(data, 'Đăng ký bệnh nhân thành công');
-  }
-
-  @Post('me')
-  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.USER)
-  @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Đăng ký bệnh nhân mới' })
-  async createByMySelf(
-    @Body() dto: CreatePatientDto,
-    @Req() payload: { user: JwtPayloadDto },
-  ) {
-    const data = await this.patientsService.createMySelft(dto, payload.user.id);
-    return AppResponse.created(data, 'Đăng ký bệnh nhân thành công');
-  }
-
-  @Put(':id')
-  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF)
-  @ApiParam({ name: 'id' })
-  @ApiOperation({ summary: 'Cập nhật thông tin bệnh nhân' })
-  async update(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdatePatientDto,
-  ) {
-    const data = await this.patientsService.update(id, dto);
-    return AppResponse.ok(data, 'Cập nhật bệnh nhân thành công');
-  }
-
-  @Put(':id')
-  @Roles(UserRole.USER)
-  @ApiParam({ name: 'id' })
-  @ApiOperation({ summary: 'Cập nhật thông tin bệnh nhân' })
-  async updateForMySelft(
-    @Body() dto: UpdatePatientDto,
-    @Req() payload: { userId: string },
-  ) {
-    const data = await this.patientsService.updateMySelf(payload.userId, dto);
-    return AppResponse.ok(data, 'Cập nhật bệnh nhân thành công');
-  }
-
-  @Delete(':id')
-  @Roles(UserRole.SUPER_ADMIN)
-  @ApiParam({ name: 'id' })
-  @ApiOperation({ summary: 'Xóa hồ sơ bệnh nhân (SUPER_ADMIN)' })
-  async remove(@Param('id') id: string) {
-    await this.patientsService.remove(id);
-    return AppResponse.message('Xóa bệnh nhân thành công');
-  }
-
-  @EventPattern(RABBITMQ_PATTERNS.ACCOUNT.LINK_ACCOUNT_PATIENT)
-  async handlePostAttendance(
-    @Payload()
-    payload: {
-      patientId: string;
-      userId: string;
-    },
-    @Ctx() context: RmqContext,
-  ) {
-    const channel = context.getChannelRef() as Channel;
-    const message = context.getMessage() as ConsumeMessage;
-    try {
-      await this.patientsService.linkUserToPatient(
-        payload.patientId,
-        payload.userId,
-      );
-      channel.ack(message);
-    } catch (e) {
-      channel.nack(message, false, true);
-      throw e;
-    }
-  }
+  @Delete(':id') @UseGuards(JwtGuard, RolesGuard) @Roles(UserRole.SUPER_ADMIN)
+  async remove(@Param('id', ParseUUIDPipe) id: string) { await this.patients.remove(id); return ApiResponse.message('Đã vô hiệu hóa hồ sơ'); }
 }

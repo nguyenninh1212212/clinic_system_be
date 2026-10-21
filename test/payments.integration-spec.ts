@@ -3,13 +3,15 @@ import { DataSource } from 'typeorm';
 import { createHmac, randomUUID } from 'crypto';
 import { EventEmitter } from 'events';
 import { ConfigService } from '@nestjs/config';
-import { PrescriptionPayments1792454400000 } from '../src/migrations/1792454400000-PrescriptionPayments';
-import { PaymentPermissions1792454401000 } from '../src/migrations/1792454401000-PaymentPermissions';
+import { accountTestDatabase, destroyAccountTestDatabase } from './helpers/account-test-database';
+import { AccountType } from '../src/core/identity/account-type';
+import { UserPatientAccessService } from '../src/modules/user_patient_access/user-patient-access.service';
 import { PurchaseInvoicesService } from '../src/modules/invoices/purchase-invoices.service';
 import { PaymentsService } from '../src/modules/payments/payments.service';
 import { StockReservationsService } from '../src/modules/inventory/stock-reservations.service';
-import { CommerceAccessService } from '../src/modules/commerce/commerce-access/services/commerce-access.service';
+import { CommerceAccessService } from '../src/modules/commerce/commerce-access/commerce-access.service';
 import { ZaloPayProvider } from '../src/modules/payments/providers/zalopay.provider';
+import { PharmacyDispensing } from '../src/modules/pharmacy/entities/pharmacy-dispensing.entity';
 import { PharmacyService } from '../src/modules/pharmacy/pharmacy.service';
 import { CommerceWorkflowService } from '../src/modules/commerce/commerce-workflow/commerce-workflow.service';
 import { CommerceQueryDto } from '../src/modules/commerce/shared/dto/commerce-query.dto';
@@ -36,83 +38,35 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
   let access: CommerceAccessService;
   let provider: ZaloPayProvider;
   let ids: Record<string, string>;
-  const actor = { id: randomUUID(), role: UserRole.USER };
+  const actor = { id: randomUUID(), role: UserRole.USER, accountType: AccountType.PATIENT };
   const schema = `payments_test_${randomUUID().replace(/-/g, '')}`;
   beforeAll(async () => {
     if (!new URL(url!).pathname.endsWith('_test'))
       throw new Error(
         'TEST_DATABASE_URL must point to a database ending in _test',
       );
-    const admin = await new DataSource({ type: 'postgres', url }).initialize();
-    await admin.query(`CREATE SCHEMA "${schema}"`);
-    await admin.destroy();
-    db = await new DataSource({
-      type: 'postgres',
-      url,
-      entities: DATABASE_ENTITIES,
-      extra: { options: `-c search_path=${schema},public` },
-      migrations: [
-        PrescriptionPayments1792454400000,
-        PaymentPermissions1792454401000,
-      ],
-      migrationsTransactionMode: 'each',
-    }).initialize();
-    // Fixture is the pre-change schema, including legacy records. No synchronize or production DB.
+    db = await accountTestDatabase(url!);
     await db.query(`
-      CREATE TYPE permissions_resource_enum AS ENUM ('DOCUMENT');
-      CREATE TABLE users(id uuid PRIMARY KEY,role varchar DEFAULT 'USER',is_active boolean DEFAULT true);
-      CREATE TABLE permissions(id serial PRIMARY KEY,permission_code varchar UNIQUE,permission_name varchar,action varchar,resource permissions_resource_enum,is_active boolean DEFAULT true);
-      CREATE TABLE user_permissions(user_id uuid REFERENCES users(id),permission_id integer REFERENCES permissions(id));
-      CREATE TABLE patients(id uuid PRIMARY KEY,user_id uuid,full_name varchar,phone varchar,is_active boolean DEFAULT true);
-      CREATE TABLE user_patient_access(user_id uuid,patient_id uuid,is_active boolean DEFAULT true);
-      CREATE TABLE doctors(id uuid PRIMARY KEY,user_id uuid);
-      CREATE TABLE appointments(id uuid PRIMARY KEY,patient_id uuid);
-      CREATE TABLE examinations(id uuid PRIMARY KEY,appointment_id uuid,doctor_id uuid);
-      CREATE TYPE prescriptions_pharmacy_status_enum AS ENUM ('NEW','PROCESSING','READY','COMPLETED','CANCELLED');
-      CREATE TABLE prescriptions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),examination_id uuid,issued_at timestamptz,valid_until date,notes text,
-        pharmacy_status prescriptions_pharmacy_status_enum DEFAULT 'PROCESSING',is_active boolean DEFAULT true,created_at timestamptz DEFAULT now(),created_by uuid,updated_by uuid,updated_at timestamptz DEFAULT now());
-      CREATE TABLE medicines(id uuid PRIMARY KEY,name varchar,is_active boolean DEFAULT true);
-      CREATE TABLE prescription_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),prescription_id uuid NOT NULL REFERENCES prescriptions(id),medicine_id uuid REFERENCES medicines(id),quantity integer,
-        dosage varchar,frequency varchar,duration varchar,note text,is_active boolean DEFAULT true,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now(),created_by uuid,updated_by uuid);
-      CREATE TABLE inventories(id uuid PRIMARY KEY,medicine_id uuid,expiry_date date,batch_number varchar,quantity integer,is_active boolean DEFAULT true,updated_at timestamptz DEFAULT now());
-      CREATE TABLE invoices(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),invoice_number varchar UNIQUE,buyer_name varchar,buyer_phone varchar,patient_id uuid,total_amount numeric(14,2),created_by uuid,updated_by uuid,created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
-      CREATE TABLE invoice_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),invoice_id uuid,medicine_id uuid,"itemType" varchar,description varchar,quantity numeric(12,2),unit_price numeric(14,2),line_total numeric(14,2));
-      CREATE TABLE stock_transactions(id serial PRIMARY KEY,inventory_id uuid,transaction_type varchar,quantity integer,quantity_before integer,quantity_after integer,reference_id varchar,transacted_at timestamptz);
       INSERT INTO invoices(invoice_number,buyer_name,total_amount) VALUES ('LEGACY','Legacy',9000);
+      ALTER TABLE users ALTER COLUMN email SET DEFAULT (gen_random_uuid()::text || '@staff.test');
+      ALTER TABLE users ALTER COLUMN full_name SET DEFAULT 'Financial Test Staff';
+      ALTER TABLE patients ALTER COLUMN full_name SET DEFAULT 'Patient';
+      ALTER TABLE appointments ALTER COLUMN appointment_date SET DEFAULT now();
+      ALTER TABLE medicines ALTER COLUMN unit SET DEFAULT 'viên';
+      ALTER TABLE prescription_items ALTER COLUMN dosage SET DEFAULT '1 viên', ALTER COLUMN frequency SET DEFAULT '2 lần/ngày', ALTER COLUMN duration SET DEFAULT '5 ngày';
     `);
-    await db.query(`
-      ALTER TABLE invoices ADD COLUMN is_active boolean DEFAULT true,
-        ADD COLUMN buyer_email varchar, ADD COLUMN buyer_address varchar, ADD COLUMN buyer_tax_code varchar, ADD COLUMN notes text;
-      ALTER TABLE invoice_items ADD COLUMN is_active boolean DEFAULT true,
-        ADD COLUMN created_at timestamptz DEFAULT now(), ADD COLUMN updated_at timestamptz DEFAULT now(),
-        ADD COLUMN created_by uuid, ADD COLUMN updated_by uuid;
-      ALTER TABLE medicines ADD COLUMN generic_name varchar, ADD COLUMN unit varchar,
-        ADD COLUMN category varchar DEFAULT 'OTHER', ADD COLUMN description text, ADD COLUMN min_stock_level integer DEFAULT 10,
-        ADD COLUMN manufacturer varchar, ADD COLUMN registration_number varchar,
-        ADD COLUMN created_at timestamptz DEFAULT now(), ADD COLUMN updated_at timestamptz DEFAULT now(),
-        ADD COLUMN created_by uuid, ADD COLUMN updated_by uuid;
-      ALTER TABLE inventories ADD COLUMN warehouse_location varchar, ADD COLUMN unit_cost numeric DEFAULT 0,
-        ADD COLUMN created_at timestamptz DEFAULT now(), ADD COLUMN created_by uuid, ADD COLUMN updated_by uuid;
-      ALTER TABLE stock_transactions ADD COLUMN note text, ADD COLUMN is_active boolean DEFAULT true,
-        ADD COLUMN created_at timestamptz DEFAULT now(), ADD COLUMN updated_at timestamptz DEFAULT now(),
-        ADD COLUMN created_by uuid, ADD COLUMN updated_by uuid;
-      ALTER TABLE user_patient_access ADD COLUMN id uuid DEFAULT gen_random_uuid() PRIMARY KEY;
-      ALTER TABLE users ADD COLUMN email varchar, ADD COLUMN full_name varchar, ADD COLUMN phone varchar,
-        ADD COLUMN avatar varchar, ADD COLUMN department_id integer, ADD COLUMN position_id integer,
-        ADD COLUMN created_at timestamptz DEFAULT now(), ADD COLUMN updated_at timestamptz DEFAULT now(),
-        ADD COLUMN created_by uuid, ADD COLUMN updated_by uuid;
-      ALTER TABLE permissions ADD COLUMN description varchar,
-        ADD COLUMN created_at timestamptz DEFAULT now(), ADD COLUMN updated_at timestamptz DEFAULT now(),
-        ADD COLUMN created_by uuid, ADD COLUMN updated_by uuid;
-    `);
-    await db.runMigrations();
+    const doctorId = randomUUID();
+    await db.query("INSERT INTO users(id,role) VALUES($1,'STAFF')",[doctorId]);
+    await db.query("INSERT INTO doctors(id,user_id,license_number) VALUES($1::uuid,$1::uuid,$1::text)",[doctorId]);
+    await db.query(`ALTER TABLE examinations ALTER COLUMN doctor_id SET DEFAULT '${doctorId}'::uuid`);
     access = {
       allowed: jest.fn(async () => true),
       require: jest.fn(async () => {}),
       noDoctor: jest.fn(async () => {}),
       patient: jest.fn(async () => {}),
       invoice: jest.fn(async () => {}),
-    };
+      profileIds: async (candidate) => new UserPatientAccessService(db).profileIds(candidate.id),
+    } as unknown as CommerceAccessService;
     const stock = new StockReservationsService();
     provider = new ZaloPayProvider(
       new ConfigService({
@@ -126,16 +80,15 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
     );
     invoices = new PurchaseInvoicesService(db, access, stock);
     payments = new PaymentsService(db, access, invoices, stock, provider);
-    pharmacy = new PharmacyService(db, access, invoices, stock);
+    pharmacy = new PharmacyService(db.getRepository(PharmacyDispensing), access, invoices, stock, db);
     worker = new CommerceWorkflowService(db, payments, stock, {
-      emitToUser: jest.fn(),
+      emitToAccount: jest.fn(),
       emitToDepartment: jest.fn(),
     } as any);
   });
   afterAll(async () => {
     if (db) {
-      await db.query(`DROP SCHEMA "${schema}" CASCADE`);
-      await db.destroy();
+      await destroyAccountTestDatabase(db);
     }
   });
   beforeEach(async () => {
@@ -151,11 +104,12 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
         'inventory',
       ].map((name) => [name, randomUUID()]),
     );
-    await db.query('INSERT INTO users(id) VALUES ($1) ON CONFLICT DO NOTHING', [
+    await db.query("INSERT INTO patient_accounts(id,full_name) VALUES ($1,'Patient') ON CONFLICT DO NOTHING", [
       actor.id,
     ]);
+    await db.query('UPDATE patients SET patient_account_id=NULL,ownership_verified_at=NULL WHERE patient_account_id=$1',[actor.id]);
     await db.query(
-      "INSERT INTO patients(id,user_id,full_name,phone) VALUES ($1,$2,'Patient','0900000000')",
+      "INSERT INTO patients(id,patient_account_id,ownership_verified_at,full_name,phone) VALUES ($1,$2,now(),'Patient','0900000000')",
       [ids.patient, actor.id],
     );
     await db.query('INSERT INTO appointments(id,patient_id) VALUES ($1,$2)', [
@@ -171,7 +125,7 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
       [ids.prescription, ids.exam],
     );
     await db.query(
-      "INSERT INTO medicines(id,name,selling_price) VALUES ($1,'Medicine',5000)",
+      "INSERT INTO medicines(id,name,selling_price) VALUES ($1::uuid,'Medicine-'||$1::text,5000)",
       [ids.medicine],
     );
     await db.query(
@@ -222,7 +176,7 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
       {
         ...access,
         allowed: async () => false,
-      },
+      } as unknown as CommerceAccessService,
       new StockReservationsService(),
     );
     const query = Object.assign(new CommerceQueryDto(), {
@@ -232,17 +186,17 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
     const own = await scoped.findAll(actor, query);
     expect(own.data.map((row) => row.id)).toEqual([invoice.id]);
     expect(own.pagination.total).toBe(1);
-    const other = { id: randomUUID(), role: UserRole.USER };
+    const other = { id: randomUUID(), role: UserRole.USER, accountType: AccountType.PATIENT };
     expect((await scoped.findAll(other, query)).data).toEqual([]);
     await db.query(
-      'INSERT INTO user_patient_access(user_id,patient_id,is_active) VALUES ($1,$2,true)',
+      "WITH a AS (INSERT INTO patient_accounts(id,full_name) VALUES($1,'Family') ON CONFLICT DO NOTHING) INSERT INTO patient_profile_access(patient_account_id,patient_id,relationship,status,access_level,verified_at) VALUES($1,$2,'PARENT','ACTIVE','FULL_ACCESS',now())",
       [other.id, ids.patient],
     );
     expect(
       (await scoped.findAll(other, query)).data.map((row) => row.id),
     ).toEqual([invoice.id]);
     await db.query(
-      'UPDATE user_patient_access SET is_active=false WHERE user_id=$1',
+      'UPDATE patient_profile_access SET is_active=false WHERE patient_account_id=$1',
       [other.id],
     );
     expect((await scoped.findAll(other, query)).data).toEqual([]);
@@ -256,8 +210,8 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
     ).toEqual([]);
   });
   it('enforces patient ownership and active grants through relation options', async () => {
-    const realAccess = new CommerceAccessService(db);
-    const other = { id: randomUUID(), role: UserRole.USER };
+    const realAccess = new CommerceAccessService(db, new UserPatientAccessService(db));
+    const other = { id: randomUUID(), role: UserRole.USER, accountType: AccountType.PATIENT };
     await expect(
       realAccess.patient(actor, ids.patient),
     ).resolves.toBeUndefined();
@@ -265,14 +219,14 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
       'bệnh nhân',
     );
     await db.query(
-      'INSERT INTO user_patient_access(user_id,patient_id,is_active) VALUES ($1,$2,true)',
+      "WITH a AS (INSERT INTO patient_accounts(id,full_name) VALUES($1,'Family') ON CONFLICT DO NOTHING) INSERT INTO patient_profile_access(patient_account_id,patient_id,relationship,status,access_level,verified_at) VALUES($1,$2,'PARENT','ACTIVE','FULL_ACCESS',now())",
       [other.id, ids.patient],
     );
     await expect(
       realAccess.patient(other, ids.patient),
     ).resolves.toBeUndefined();
     await db.query(
-      'UPDATE user_patient_access SET is_active=false WHERE user_id=$1',
+      'UPDATE patient_profile_access SET is_active=false WHERE patient_account_id=$1',
       [other.id],
     );
     await expect(realAccess.patient(other, ids.patient)).rejects.toThrow(
@@ -352,8 +306,11 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
       {} as any,
       access,
     );
+    const examinationId = randomUUID(), appointmentId = randomUUID();
+    await db.query('INSERT INTO appointments(id,patient_id) VALUES($1,$2)',[appointmentId,ids.patient]);
+    await db.query('INSERT INTO examinations(id,appointment_id) VALUES($1,$2)',[examinationId,appointmentId]);
     const draft = await clinical.create({
-      examinationId: randomUUID(),
+      examinationId,
       items: [
         {
           medicineId: ids.medicine,
@@ -385,7 +342,9 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
       {} as any,
       access,
     );
-    const examinationId = randomUUID();
+    const examinationId = randomUUID(), appointmentId = randomUUID();
+    await db.query('INSERT INTO appointments(id,patient_id) VALUES($1,$2)',[appointmentId,ids.patient]);
+    await db.query('INSERT INTO examinations(id,appointment_id) VALUES($1,$2)',[examinationId,appointmentId]);
     const item = {
       quantity: 2,
       dosage: '1 viên',
@@ -623,7 +582,7 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
       "INSERT INTO users(id,role,is_active) VALUES ($1,'ADMIN',true),($2,'STAFF',true),($3,'ADMIN',false)",
       [admin, denied, inactive],
     );
-    const socket = (worker as any).sockets.emitToUser as jest.Mock;
+    const socket = (worker as any).sockets.emitToAccount as jest.Mock;
     socket.mockClear();
     await worker.consume(
       JSON.stringify({
@@ -632,7 +591,7 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
         payload: { invoiceId: invoice.id, patientId: ids.patient },
       }),
     );
-    const recipients = socket.mock.calls.map((call) => call[0]);
+    const recipients = socket.mock.calls.map((call) => call[1]);
     expect(recipients).toContain(actor.id);
     expect(recipients).toContain(admin);
     expect(recipients).not.toContain(denied);

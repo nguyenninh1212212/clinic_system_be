@@ -11,7 +11,7 @@ import {
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
-import { JwtGuard } from 'src/core/guards/jwt.guard';
+import { AnyAccountJwtGuard, JwtGuard } from 'src/core/guards/jwt.guard';
 import { ClinicalAccessGuard } from '../../core/guards/clinical-access.guard';
 import { CurrentUser } from 'src/core/decorators/current-user.decorator';
 import type { CommerceActor } from '../commerce/commerce-access/commerce-actor.interface';
@@ -25,7 +25,7 @@ import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 
 @Controller('prescriptions')
-@UseGuards(JwtGuard, ClinicalAccessGuard)
+@UseGuards(AnyAccountJwtGuard, ClinicalAccessGuard)
 @UsePipes(
   new ValidationPipe({
     transform: true,

@@ -6,12 +6,18 @@ import { AuthProvider } from 'src/core/enums/commom.enum';
 import { SocialProfile } from '../social-auth.service';
 
 @Injectable()
-export class FacebookStrategy extends PassportStrategy(Strategy, 'facebook') {
+export class FacebookStrategy extends PassportStrategy(
+  Strategy,
+  'patient-facebook',
+) {
   constructor(configService: ConfigService) {
     super({
-      clientID: configService.getOrThrow<string>('FACEBOOK_APP_ID'),
-      clientSecret: configService.getOrThrow<string>('FACEBOOK_APP_SECRET'),
-      callbackURL: configService.getOrThrow<string>('FACEBOOK_CALLBACK_URL'),
+      clientID: configService.get<string>('FACEBOOK_APP_ID') || 'disabled',
+      clientSecret:
+        configService.get<string>('FACEBOOK_APP_SECRET') || 'disabled',
+      callbackURL:
+        configService.get<string>('FACEBOOK_CALLBACK_URL') ||
+        'http://localhost:8000/api/v1/auth/patient/facebook/callback',
       profileFields: ['id', 'displayName', 'emails', 'photos'],
     });
   }

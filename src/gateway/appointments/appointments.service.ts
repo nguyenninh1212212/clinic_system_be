@@ -1,3 +1,4 @@
+import { AccountType } from 'src/core/identity/account-type';
 import { Injectable } from '@nestjs/common';
 import { WebSocketService } from '../websocket/websocket.service';
 import { Appointment } from 'src/modules/appointments/entities/appointment.entity';
@@ -6,7 +7,7 @@ import { Appointment } from 'src/modules/appointments/entities/appointment.entit
 export class AppointmentsService {
   constructor(private readonly websocketService: WebSocketService) {}
 
-  notifyBookingConfirmed(userId: string, appointment: Appointment): void {
+  notifyBookingConfirmed(userId: string, appointment: Appointment, accountType: AccountType): void {
     const data = {
       appointment,
       status: 'CONFIRMED',
@@ -18,13 +19,13 @@ export class AppointmentsService {
       appointmentId: appointment.id,
     });
 
-    this.websocketService.emitToUser(
-      userId,
+    void this.websocketService.emitToAccount(
+      accountType, userId,
       'appointment:booking-status',
       data,
     );
 
-    this.websocketService.emitToUser(userId, 'notification', {
+    void this.websocketService.emitToAccount(accountType, userId, 'notification', {
       title: 'Đặt lịch thành công',
       ...data,
       type: 'APPOINTMENT',

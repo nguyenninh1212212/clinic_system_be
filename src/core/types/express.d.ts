@@ -1,8 +1,2 @@
-import { User } from '../../modules/users/entities/user.entity';
-
-declare module 'express' {
-  interface Request {
-    user?: User;
-    currentUserId?: string;
-  }
-}
+import { AccountActor } from '../identity/account-type';
+declare module 'express' { interface Request { user?: AccountActor; currentUserId?: string; currentPatientAccountId?: string; } }

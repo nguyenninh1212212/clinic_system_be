@@ -5,6 +5,7 @@ import {
   ForbiddenException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { AccountType } from '../identity/account-type';
 import { UserRole } from '../enums/commom.enum';
 import { POSITION_KEY } from '../decorators/position.decorator';
 import { Request } from 'express';
@@ -15,7 +16,7 @@ export class PositionGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<Request>();
     const user = request.user;
-    if (!user) {
+    if (!user || user.accountType !== AccountType.STAFF) {
       throw new ForbiddenException('Người dùng chưa được xác thực');
     }
     if (user.role === UserRole.SUPER_ADMIN) {

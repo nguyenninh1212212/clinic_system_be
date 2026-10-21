@@ -32,7 +32,7 @@ describe('RolesGuard', () => {
         (controller.prototype as unknown as Record<string, () => void>)[method],
       getClass: () => controller,
       switchToHttp: () => ({
-        getRequest: () => ({ user: role ? { role } : undefined }),
+        getRequest: () => ({ user: role ? { role, accountType: 'STAFF' } : undefined }),
       }),
     } as unknown as ExecutionContext;
   }

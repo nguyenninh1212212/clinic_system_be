@@ -1,6 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { AccountType } from 'src/core/identity/account-type';
 
 export class JwtPayloadDto {
+  @ApiProperty() sub: string;
+  @ApiProperty({ enum: AccountType }) accountType: AccountType;
+  @ApiProperty() tokenUse: 'ACCESS';
   @ApiProperty()
   id: string;
 

@@ -1,4 +1,5 @@
 import {
+  Check,
   Column,
   Entity,
   JoinColumn,
@@ -11,6 +12,7 @@ import { AuthProvider } from 'src/core/enums/commom.enum';
 import { User } from './user.entity';
 
 @Entity('user_providers')
+@Check("provider::text = 'LOCAL'")
 @Unique(['provider', 'providerId'])
 export class UserProvider extends BaseEntity {
   @PrimaryGeneratedColumn('uuid')

@@ -1,5 +1,5 @@
 import { Gender } from 'src/core/enums/commom.enum';
-import { User } from 'src/modules/users/entities/user.entity';
+import { PatientAccount } from '../../patient_accounts/entities/patient-account.entity';
 import {
   Column,
   Entity,
@@ -46,12 +46,15 @@ export class Patient extends BaseEntity {
 
   @Column({ nullable: true })
   email: string;
-  @Column({ name: 'user_id', nullable: true, unique: true })
-  userId: string;
+  @Column({ name: 'patient_account_id', type: 'uuid', nullable: true, unique: true })
+  patientAccountId: string | null;
 
-  @OneToOne(() => User, { nullable: true, eager: false, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'user_id' })
-  user: User;
+  @Column({ name: 'ownership_verified_at', type: 'timestamptz', nullable: true })
+  ownershipVerifiedAt: Date | null;
+
+  @OneToOne(() => PatientAccount, { nullable: true, eager: false, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'patient_account_id' })
+  account: PatientAccount;
 
   @OneToMany(() => UserPatientAccess, (access) => access.patient, {
     eager: false,

@@ -7,29 +7,30 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { JwtGuard } from 'src/core/guards/jwt.guard';
+import { AnyAccountJwtGuard } from 'src/core/guards/jwt.guard';
 import { NotificationsService } from './notifications.service';
 import { NotificationQueryDto } from './dto/notification.dto';
+import { AccountActor } from 'src/core/identity/account-type';
 import { JwtPayloadDto } from '../auth/dto/jwt.dto';
 
 @Controller('notifications')
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}
 
-  @UseGuards(JwtGuard)
+  @UseGuards(AnyAccountJwtGuard)
   @Get()
   async getNotifications(
-    @Req() req: { user: JwtPayloadDto },
+    @Req() req: { user: AccountActor },
     @Query() query: NotificationQueryDto,
   ) {
-    return this.notificationsService.getNotifications(req.user.id, query);
+    return this.notificationsService.getNotifications(req.user, query);
   }
-  @UseGuards(JwtGuard)
+  @UseGuards(AnyAccountJwtGuard)
   @Put('/:id/read')
   async readNotification(
-    @Req() req: { user: JwtPayloadDto },
+    @Req() req: { user: AccountActor },
     @Param('id') id: number,
   ) {
-    return this.notificationsService.readNotification(req.user.id, id);
+    return this.notificationsService.readNotification(req.user, id);
   }
 }

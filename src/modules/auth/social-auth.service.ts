@@ -35,6 +35,7 @@ type FacebookProfileJson = {
 export interface SocialProfile {
   provider: AuthProvider;
   providerId: string;
+  emailVerified?: boolean;
   email?: string;
   fullName?: string;
   avatar?: string;
@@ -45,7 +46,7 @@ export interface SocialProfile {
 export class SocialAuthService {
   async verifyGoogleToken(token: string): Promise<SocialProfile> {
     try {
-      let response = await fetch(
+      const response = await fetch(
         `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`,
       );
 
@@ -59,37 +60,22 @@ export class SocialAuthService {
         const isEmailVerified =
           data.email_verified === true ||
           data.email_verified?.toString() === 'true';
+        if (
+          !process.env.GOOGLE_CLIENT_ID ||
+          (data as unknown as { aud?: string }).aud !==
+            process.env.GOOGLE_CLIENT_ID
+        ) {
+          throw new UnauthorizedException(
+            'Token Google không thuộc ứng dụng này',
+          );
+        }
         if (!isEmailVerified) {
           throw new BadRequestException('Email Google chưa được xác thực');
         }
 
         return {
           provider: AuthProvider.GOOGLE,
-          providerId: data.sub,
-          email: data.email?.toLowerCase(),
-          fullName: data.name || data.email,
-          avatar: data.picture,
-          raw: data,
-        };
-      }
-
-      response = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-      });
-
-      if (response.ok) {
-        const data = (await response.json()) as GoogleProfileJson;
-        const isEmailVerified =
-          data.email_verified === true ||
-          data.email_verified?.toString() === 'true';
-        if (!isEmailVerified) {
-          throw new BadRequestException('Email Google chưa được xác thực');
-        }
-
-        return {
-          provider: AuthProvider.GOOGLE,
+          emailVerified: true,
           providerId: data.sub,
           email: data.email?.toLowerCase(),
           fullName: data.name || data.email,
@@ -114,6 +100,27 @@ export class SocialAuthService {
 
   async verifyFacebookToken(accessToken: string): Promise<SocialProfile> {
     try {
+      const appId = process.env.FACEBOOK_APP_ID;
+      const appSecret = process.env.FACEBOOK_APP_SECRET;
+      if (!appId || !appSecret)
+        throw new UnauthorizedException('Chưa cấu hình Facebook');
+      const validation = await fetch(
+        `https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(accessToken)}&access_token=${encodeURIComponent(`${appId}|${appSecret}`)}`,
+        { signal: AbortSignal.timeout(5000) },
+      );
+      const validated = (await validation.json()) as {
+        data?: { is_valid?: boolean; app_id?: string; user_id?: string };
+      };
+      if (
+        !validation.ok ||
+        !validated.data?.is_valid ||
+        validated.data.app_id !== appId ||
+        !validated.data.user_id
+      )
+        throw new UnauthorizedException(
+          'Token Facebook không thuộc ứng dụng này',
+        );
+
       const response = await fetch(
         `https://graph.facebook.com/v19.0/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(
           accessToken,
@@ -122,7 +129,7 @@ export class SocialAuthService {
 
       const data = (await response.json()) as FacebookProfileJson;
 
-      if (!response.ok || data.error) {
+      if (!response.ok || data.error || data.id !== validated.data.user_id) {
         throw new UnauthorizedException(
           data.error?.message ||
             'Access Token Facebook không hợp lệ hoặc đã hết hạn',

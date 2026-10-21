@@ -3,6 +3,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { AccountType } from 'src/core/identity/account-type';
+import { UserPatientAccessService } from '../../user_patient_access/user-patient-access.service';
 import { UserRole } from 'src/core/enums/commom.enum';
 import { Doctor } from 'src/modules/doctors/entities/doctor.entity';
 import { Invoice } from 'src/modules/invoices/entities/invoice.entity';
@@ -14,7 +16,7 @@ import { CommerceActor } from './commerce-actor.interface';
 
 @Injectable()
 export class CommerceAccessService {
-  constructor(private readonly db: DataSource) {}
+  constructor(private readonly db: DataSource, private readonly profiles: UserPatientAccessService) {}
 
   async allowed(
     actor: CommerceActor,
@@ -22,6 +24,7 @@ export class CommerceAccessService {
     action: string,
     manager = this.db.manager,
   ): Promise<boolean> {
+    if (actor.accountType !== AccountType.STAFF) return false;
     const user = await manager.getRepository(User).findOne({
       where: { id: actor.id, isActive: true },
       relations: { permissions: true },
@@ -50,6 +53,7 @@ export class CommerceAccessService {
     actor: CommerceActor,
     manager = this.db.manager,
   ): Promise<void> {
+    if (actor.accountType !== AccountType.STAFF) throw new ForbiddenException('Chỉ nhân sự được thực hiện thao tác này');
     if (await manager.getRepository(Doctor).existsBy({ userId: actor.id }))
       throw new ForbiddenException('Bác sĩ không được xác nhận thanh toán');
   }
@@ -58,18 +62,11 @@ export class CommerceAccessService {
     patientId: string,
     manager = this.db.manager,
   ): Promise<void> {
-    const allowed = await manager.getRepository(Patient).exists({
-      where: [
-        { id: patientId, isActive: true, userId: actor.id },
-        {
-          id: patientId,
-          isActive: true,
-          accessList: { userId: actor.id, isActive: true },
-        },
-      ],
-    });
-    if (!allowed)
-      throw new ForbiddenException('Không có quyền truy cập bệnh nhân');
+    await this.profiles.assertPatientAccess(actor, patientId, undefined, manager);
+  }
+  async profileIds(actor: CommerceActor, manager = this.db.manager) {
+    if (actor.accountType !== AccountType.PATIENT) throw new ForbiddenException('Không có quyền xem hồ sơ bệnh nhân');
+    return this.profiles.profileIds(actor.id, undefined, manager);
   }
   async invoice(
     actor: CommerceActor,
@@ -107,11 +104,11 @@ export class CommerceAccessService {
     const doctorUserId = prescription.examination.doctor.userId;
     const patientId = prescription.examination.appointment.patientId;
     if (write) {
-      if (doctorUserId !== actor.id)
+      if (actor.accountType !== AccountType.STAFF || doctorUserId !== actor.id)
         throw new ForbiddenException('Chỉ bác sĩ phụ trách được sửa đơn');
     } else if (
       !(await this.allowed(actor, 'PRESCRIPTION', 'READ', manager)) &&
-      doctorUserId !== actor.id
+      !(actor.accountType === AccountType.STAFF && doctorUserId === actor.id)
     ) {
       await this.patient(actor, patientId, manager);
     }
