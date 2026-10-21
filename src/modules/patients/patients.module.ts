@@ -8,7 +8,10 @@ import { PatientsController } from './patients.controller';
 import { PatientsService } from './patients.service';
 
 @Module({
-  imports: [UserPatientAccessModule, TypeOrmModule.forFeature([Patient, PatientProfileRequest])],
+  imports: [
+    UserPatientAccessModule,
+    TypeOrmModule.forFeature([Patient, PatientProfileRequest]),
+  ],
   controllers: [PatientsController],
   providers: [PatientsService, JwtService],
   exports: [PatientsService, TypeOrmModule],

@@ -22,7 +22,8 @@
     "migration:show": "node -r ts-node/register -r tsconfig-paths/register node_modules/typeorm/cli.js migration:show -d src/config/data-source.ts",
     "test:payments": "jest --config test/payments-integration.json --runInBand",
     "test:accounts": "jest --config test/account-split-integration.json --runInBand",
-    "migration:revert": "node -r ts-node/register -r tsconfig-paths/register node_modules/typeorm/cli.js migration:revert -d src/config/data-source.ts"
+    "migration:revert": "node -r ts-node/register -r tsconfig-paths/register node_modules/typeorm/cli.js migration:revert -d src/config/data-source.ts",
+    "test:patient-admin": "jest --config test/patient-admin-integration.json --runInBand"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

@@ -120,7 +120,10 @@ export class PurchaseInvoicesService {
         totalAmount: String(total),
         ...(actor.accountType === AccountType.STAFF
           ? { createdBy: actor.id, updatedBy: actor.id }
-          : { createdByPatientAccountId: actor.id, updatedByPatientAccountId: actor.id }),
+          : {
+              createdByPatientAccountId: actor.id,
+              updatedByPatientAccountId: actor.id,
+            }),
       });
       await manager.getRepository(InvoiceItem).insert(
         snapshots.map(({ item, price, lineTotal }) => ({

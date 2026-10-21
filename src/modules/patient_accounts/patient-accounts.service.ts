@@ -5,7 +5,7 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, FindOptionsSelect } from 'typeorm';
 import { randomBytes } from 'node:crypto';
 import { AuthProvider } from 'src/core/enums/commom.enum';
 import { AccountType } from 'src/core/identity/account-type';
@@ -24,6 +24,22 @@ import {
   UpdatePatientAccountDto,
 } from './dto/patient-account.dto';
 import { PasswordResetDeliveryService } from './password-reset-delivery.service';
+
+// Password is selected explicitly only for authentication operations, never for admin responses.
+const AUTH_ACCOUNT_SELECT: FindOptionsSelect<PatientAccount> = {
+  id: true,
+  email: true,
+  phone: true,
+  fullName: true,
+  avatar: true,
+  password: true,
+  isActive: true,
+  authVersion: true,
+  emailVerifiedAt: true,
+  phoneVerifiedAt: true,
+  createdAt: true,
+  updatedAt: true,
+};
 
 @Injectable()
 export class PatientAccountsService {
@@ -49,17 +65,12 @@ export class PatientAccountsService {
       throw new ForbiddenException('Vui lòng thử lại sau');
   }
   private accountWithPassword(emailOrId: string, byId = false) {
-    return this.db
-      .getRepository(PatientAccount)
-      .createQueryBuilder('account')
-      .addSelect('account.password')
-      .where(
-        byId
-          ? 'account.id = :value'
-          : '(account.email = :value OR account.phone = :value)',
-        { value: emailOrId },
-      )
-      .getOne();
+    return this.db.getRepository(PatientAccount).findOne({
+      where: byId
+        ? { id: emailOrId }
+        : [{ email: emailOrId }, { phone: emailOrId }],
+      select: AUTH_ACCOUNT_SELECT,
+    });
   }
   private async unique<T>(action: () => Promise<T>): Promise<T> {
     try {
@@ -126,11 +137,9 @@ export class PatientAccountsService {
     );
   }
   async update(id: string, dto: UpdatePatientAccountDto) {
-    await this.db
-      .getRepository(PatientAccount)
-      .update(id, {
-        ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
-      });
+    await this.db.getRepository(PatientAccount).update(id, {
+      ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
+    });
     return this.me(id);
   }
   refresh(token: string) {
@@ -235,12 +244,10 @@ export class PatientAccountsService {
     );
   }
   async providers(id: string) {
-    const links = await this.db
-      .getRepository(PatientAuthProvider)
-      .find({
-        where: { patientAccountId: id },
-        select: { provider: true, createdAt: true },
-      });
+    const links = await this.db.getRepository(PatientAuthProvider).find({
+      where: { patientAccountId: id },
+      select: { provider: true, createdAt: true },
+    });
     const account = await this.accountWithPassword(id, true);
     return [
       ...(account?.password ? [AuthProvider.LOCAL] : []),
@@ -251,11 +258,11 @@ export class PatientAccountsService {
     await this.db.transaction(async (manager) => {
       const account = await manager
         .getRepository(PatientAccount)
-        .createQueryBuilder('account')
-        .addSelect('account.password')
-        .where('account.id = :id', { id })
-        .setLock('pessimistic_write')
-        .getOneOrFail();
+        .findOneOrFail({
+          where: { id },
+          select: AUTH_ACCOUNT_SELECT,
+          lock: { mode: 'pessimistic_write' },
+        });
       const providers = manager.getRepository(PatientAuthProvider);
       const links = await providers.findBy({ patientAccountId: id });
       if (!account.password && links.length <= 1)
@@ -276,11 +283,11 @@ export class PatientAccountsService {
     await this.db.transaction(async (manager) => {
       const account = await manager
         .getRepository(PatientAccount)
-        .createQueryBuilder('account')
-        .addSelect('account.password')
-        .where('account.id = :id', { id })
-        .setLock('pessimistic_write')
-        .getOneOrFail();
+        .findOneOrFail({
+          where: { id },
+          select: AUTH_ACCOUNT_SELECT,
+          lock: { mode: 'pessimistic_write' },
+        });
       if (
         account.password &&
         (setOnly ||
@@ -298,12 +305,10 @@ export class PatientAccountsService {
         throw new BadRequestException(
           'Cần xác minh email bằng liên kết khôi phục trước khi thiết lập mật khẩu',
         );
-      await manager
-        .getRepository(PatientAccount)
-        .update(id, {
-          password: hashed,
-          authVersion: () => '"auth_version" + 1',
-        });
+      await manager.getRepository(PatientAccount).update(id, {
+        password: hashed,
+        authVersion: account.authVersion + 1,
+      });
       await manager
         .getRepository(PatientPasswordReset)
         .update({ patientAccountId: id }, { usedAt: new Date() });
@@ -320,13 +325,11 @@ export class PatientAccountsService {
       .findOneBy({ email, isActive: true });
     if (account) {
       const token = randomBytes(32).toString('hex');
-      const reset = await this.db
-        .getRepository(PatientPasswordReset)
-        .save({
-          patientAccountId: account.id,
-          tokenDigest: secretDigest(token),
-          expiresAt: new Date(Date.now() + 15 * 60_000),
-        });
+      const reset = await this.db.getRepository(PatientPasswordReset).save({
+        patientAccountId: account.id,
+        tokenDigest: secretDigest(token),
+        expiresAt: new Date(Date.now() + 15 * 60_000),
+      });
       try {
         await this.delivery.send(email, token);
       } catch (error) {
@@ -370,7 +373,7 @@ export class PatientAccountsService {
       await accounts.update(account.id, {
         password: hashed,
         emailVerifiedAt: new Date(),
-        authVersion: () => '"auth_version" + 1',
+        authVersion: account.authVersion + 1,
       });
       await resets.update(
         { patientAccountId: account.id },

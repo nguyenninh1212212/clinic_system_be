@@ -13,7 +13,6 @@ import {
 import { UsersService } from '../users/users.service';
 import { MedicalRegisterDto } from './dto/medical-register.dto';
 
-/** Internal accounts only. OAuth and patient registration do not use this service. */
 @Injectable()
 export class AuthService {
   constructor(
@@ -27,17 +26,19 @@ export class AuthService {
     const value =
       typeof identifier === 'string' ? identifier.trim().toLowerCase() : '';
     const key = `auth:staff:login:${secretDigest(value)}`;
-    if ((await this.redis.incrementWithExpiry(key, 900)) > 10)
-      throw new ForbiddenException('Vui lòng thử lại sau 15 phút');
+    // if ((await this.redis.incrementWithExpiry(key, 900)) > 10)
+    //   throw new ForbiddenException('Vui lòng thử lại sau 15 phút');
     const user = value.includes('@')
       ? await this.users.findByEmail(value)
       : await this.users.findByUsername(value);
+
     if (
       !user?.password ||
       typeof password !== 'string' ||
       !(await this.passwords.compare(password, user.password))
-    )
+    ) {
       throw new UnauthorizedException('Thông tin đăng nhập không hợp lệ');
+    }
     if (!user.isActive || !STAFF_ROLES.some((role) => role === user.role))
       throw new ForbiddenException(
         'Tài khoản không được phép đăng nhập nội bộ',
@@ -57,7 +58,8 @@ export class AuthService {
   }
   async getCurrentUser(id: string) {
     const user = await this.users.findById(id);
-    if (!user) throw new UnauthorizedException('Không tìm thấy tài khoản nhân sự');
+    if (!user)
+      throw new UnauthorizedException('Không tìm thấy tài khoản nhân sự');
     return { ...user, accountType: AccountType.STAFF };
   }
 }

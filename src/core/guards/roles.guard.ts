@@ -22,6 +22,10 @@ export class RolesGuard implements CanActivate {
       .switchToHttp()
       .getRequest<Omit<Request, 'user'> & { user?: JwtPayloadDto }>();
     const user = request.user;
-    return !!user && user.accountType === AccountType.STAFF && (roles as readonly string[]).includes(user.role);
+    return (
+      !!user &&
+      user.accountType === AccountType.STAFF &&
+      (roles as readonly string[]).includes(user.role)
+    );
   }
 }

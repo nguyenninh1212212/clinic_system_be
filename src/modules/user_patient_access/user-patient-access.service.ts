@@ -5,7 +5,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { DataSource, EntityManager, ILike, In, Not, IsNull } from 'typeorm';
 import { randomBytes } from 'node:crypto';
 import {
   AccessStatus,
@@ -14,16 +13,17 @@ import {
 } from 'src/core/enums/commom.enum';
 import { AccountActor, AccountType } from 'src/core/identity/account-type';
 import { secretDigest } from 'src/core/identity/session.service';
-import { Patient } from '../patients/entities/patient.entity';
+import { DataSource, ILike, In, IsNull, Not } from 'typeorm';
 import { PatientAccount } from '../patient_accounts/entities/patient-account.entity';
-import { PatientProfileAccess } from './entities/user-patient-access.entity';
-import { ProfileLinkVerification } from './entities/profile-link-verification.entity';
+import { Patient } from '../patients/entities/patient.entity';
 import {
   GrantAccessDto,
   IssueProfileVerificationDto,
   MyPatientsQueryDto,
   UpdateAccessDto,
 } from './dto/user-patient-access.dto';
+import { ProfileLinkVerification } from './entities/profile-link-verification.entity';
+import { PatientProfileAccess } from './entities/user-patient-access.entity';
 
 @Injectable()
 export class UserPatientAccessService {
@@ -40,29 +40,25 @@ export class UserPatientAccessService {
     level = PatientAccessLevel.FULL_ACCESS,
     manager = this.db.manager,
   ): Promise<string[]> {
-    const owned = await manager
-      .getRepository(Patient)
-      .find({
-        where: {
-          patientAccountId: accountId,
-          isActive: true,
-          ownershipVerifiedAt: Not(IsNull()),
-        },
-        select: { id: true },
-      });
-    const grants = await manager
-      .getRepository(PatientProfileAccess)
-      .find({
-        where: {
-          patientAccountId: accountId,
-          isActive: true,
-          status: AccessStatus.ACTIVE,
-          verifiedAt: Not(IsNull()),
-          accessLevel: In(this.levels(level)),
-          patient: { isActive: true },
-        },
-        select: { patientId: true },
-      });
+    const owned = await manager.getRepository(Patient).find({
+      where: {
+        patientAccountId: accountId,
+        isActive: true,
+        ownershipVerifiedAt: Not(IsNull()),
+      },
+      select: { id: true },
+    });
+    const grants = await manager.getRepository(PatientProfileAccess).find({
+      where: {
+        patientAccountId: accountId,
+        isActive: true,
+        status: AccessStatus.ACTIVE,
+        verifiedAt: Not(IsNull()),
+        accessLevel: In(this.levels(level)),
+        patient: { isActive: true },
+      },
+      select: { patientId: true },
+    });
     return [
       ...new Set([
         ...owned.map((p) => p.id),
@@ -85,15 +81,13 @@ export class UserPatientAccessService {
       throw new ForbiddenException('Không có quyền truy cập hồ sơ bệnh nhân');
   }
   async checkAccess(accountId: string, patientId: string) {
-    return this.db
-      .getRepository(PatientProfileAccess)
-      .findOneBy({
-        patientAccountId: accountId,
-        patientId,
-        isActive: true,
-        status: AccessStatus.ACTIVE,
-        verifiedAt: Not(IsNull()),
-      });
+    return this.db.getRepository(PatientProfileAccess).findOneBy({
+      patientAccountId: accountId,
+      patientId,
+      isActive: true,
+      status: AccessStatus.ACTIVE,
+      verifiedAt: Not(IsNull()),
+    });
   }
   async findMyPatients(accountId: string, query: MyPatientsQueryDto = {}) {
     const repository = this.db.getRepository(PatientProfileAccess);
@@ -153,14 +147,12 @@ export class UserPatientAccessService {
     if (actor.accountType === AccountType.STAFF) return;
     if (
       actor.accountType !== AccountType.PATIENT ||
-      !(await manager
-        .getRepository(Patient)
-        .existsBy({
-          id: patientId,
-          patientAccountId: actor.id,
-          ownershipVerifiedAt: Not(IsNull()),
-          isActive: true,
-        }))
+      !(await manager.getRepository(Patient).existsBy({
+        id: patientId,
+        patientAccountId: actor.id,
+        ownershipVerifiedAt: Not(IsNull()),
+        isActive: true,
+      }))
     )
       throw new ForbiddenException(
         'Chỉ chính chủ đã xác minh hoặc nhân sự y tế được quản lý truy cập',
@@ -168,22 +160,20 @@ export class UserPatientAccessService {
   }
   async findAccessorsOfPatient(patientId: string, actor: AccountActor) {
     await this.assertCanManage(actor, patientId);
-    return this.db
-      .getRepository(PatientProfileAccess)
-      .find({
-        where: { patientId },
-        relations: { account: true },
-        select: {
-          id: true,
-          patientId: true,
-          patientAccountId: true,
-          relationship: true,
-          accessLevel: true,
-          status: true,
-          isActive: true,
-          account: { id: true, fullName: true },
-        },
-      });
+    return this.db.getRepository(PatientProfileAccess).find({
+      where: { patientId },
+      relations: { account: true },
+      select: {
+        id: true,
+        patientId: true,
+        patientAccountId: true,
+        relationship: true,
+        accessLevel: true,
+        status: true,
+        isActive: true,
+        account: { id: true, fullName: true },
+      },
+    });
   }
   async grantAccess(dto: GrantAccessDto, actor: AccountActor) {
     return this.db.transaction(async (manager) => {
@@ -288,21 +278,19 @@ export class UserPatientAccessService {
       throw new NotFoundException('Hồ sơ hoặc tài khoản không tồn tại');
     const token = randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + 10 * 60_000);
-    await manager
-      .getRepository(ProfileLinkVerification)
-      .save({
-        patientId,
-        patientAccountId: dto.patientAccountId,
-        relationship: dto.relationship,
-        accessLevel:
-          dto.relationship === PatientRelationship.SELF
-            ? PatientAccessLevel.FULL_ACCESS
-            : (dto.accessLevel ?? PatientAccessLevel.BOOKING_ONLY),
-        verifiedByStaffId: actor.id,
-        verificationReference: dto.verificationReference,
-        tokenDigest: secretDigest(token),
-        expiresAt,
-      });
+    await manager.getRepository(ProfileLinkVerification).save({
+      patientId,
+      patientAccountId: dto.patientAccountId,
+      relationship: dto.relationship,
+      accessLevel:
+        dto.relationship === PatientRelationship.SELF
+          ? PatientAccessLevel.FULL_ACCESS
+          : (dto.accessLevel ?? PatientAccessLevel.BOOKING_ONLY),
+      verifiedByStaffId: actor.id,
+      verificationReference: dto.verificationReference,
+      tokenDigest: secretDigest(token),
+      expiresAt,
+    });
     return { verificationToken: token, expiresAt };
   }
   async redeemVerification(token: string, actor: AccountActor) {
@@ -310,12 +298,10 @@ export class UserPatientAccessService {
       throw new ForbiddenException();
     return this.db.transaction(async (manager) => {
       // Serialize all ownership operations for one account before locking patient/grant rows.
-      await manager
-        .getRepository(PatientAccount)
-        .findOneOrFail({
-          where: { id: actor.id, isActive: true },
-          lock: { mode: 'pessimistic_write' },
-        });
+      await manager.getRepository(PatientAccount).findOneOrFail({
+        where: { id: actor.id, isActive: true },
+        lock: { mode: 'pessimistic_write' },
+      });
       const verifications = manager.getRepository(ProfileLinkVerification);
       const verification = await verifications.findOne({
         where: { tokenDigest: secretDigest(token) },

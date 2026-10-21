@@ -190,6 +190,7 @@ export class PatientAuthController {
   ) {
     return this.completeOAuth(req, res);
   }
+
   private async completeOAuth(
     req: Omit<Request, 'user'> & { user: SocialProfile },
     res: Response,

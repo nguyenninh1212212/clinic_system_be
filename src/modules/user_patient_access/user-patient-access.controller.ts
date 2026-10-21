@@ -45,7 +45,10 @@ import { UserPatientAccessService } from './user-patient-access.service';
   }),
 )
 export class UserPatientAccessController {
-  constructor(private readonly access: UserPatientAccessService, private readonly identityLink: PatientIdentityLinkService) {}
+  constructor(
+    private readonly access: UserPatientAccessService,
+    private readonly identityLink: PatientIdentityLinkService,
+  ) {}
   @Get('my-patients')
   @UseGuards(PatientJwtGuard)
   async mine(@Req() req: Request, @Query() query: MyPatientsQueryDto) {
@@ -103,14 +106,31 @@ export class UserPatientAccessController {
   @Post('identity/request-otp')
   @HttpCode(202)
   @UseGuards(PatientJwtGuard)
-  async requestIdentityOtp(@Req() req: Request, @Body() dto: RequestIdentityLinkDto) {
-    return ApiResponse.ok(await this.identityLink.request(dto.identityNumber, req.user!, req.ip), 'Đã tiếp nhận yêu cầu xác minh', 202);
+  async requestIdentityOtp(
+    @Req() req: Request,
+    @Body() dto: RequestIdentityLinkDto,
+  ) {
+    return ApiResponse.ok(
+      await this.identityLink.request(dto.identityNumber, req.user!, req.ip),
+      'Đã tiếp nhận yêu cầu xác minh',
+      202,
+    );
   }
   @Post('identity/confirm')
   @HttpCode(200)
   @UseGuards(PatientJwtGuard)
-  async confirmIdentity(@Req() req: Request, @Body() dto: ConfirmIdentityLinkDto) {
-    return ApiResponse.ok(await this.identityLink.confirm(dto.challengeId, dto.otp, req.user!, req.ip));
+  async confirmIdentity(
+    @Req() req: Request,
+    @Body() dto: ConfirmIdentityLinkDto,
+  ) {
+    return ApiResponse.ok(
+      await this.identityLink.confirm(
+        dto.challengeId,
+        dto.otp,
+        req.user!,
+        req.ip,
+      ),
+    );
   }
   @Post('redeem')
   @UseGuards(PatientJwtGuard)

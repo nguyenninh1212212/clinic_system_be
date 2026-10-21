@@ -8,9 +8,7 @@ import { UsersController } from './users.controller';
 import { UsersService } from './users.service';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([User, Permission, UserProvider]),
-  ],
+  imports: [TypeOrmModule.forFeature([User, Permission, UserProvider])],
   controllers: [UsersController],
   providers: [UsersService, JwtService],
   exports: [UsersService],

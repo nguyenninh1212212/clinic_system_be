@@ -10,6 +10,7 @@ export const STAFF_ROLES = [
   UserRole.SUPER_ADMIN,
   UserRole.MANAGER,
   UserRole.STAFF,
+  UserRole.DOCTOR,
 ] as const;
 
 export interface AccountActor {

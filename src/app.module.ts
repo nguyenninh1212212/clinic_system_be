@@ -91,8 +91,8 @@ const logger = new Logger('Database');
         autoLoadEntities: true,
         timezone: 'Z',
 
-        synchronize: false,
-
+        synchronize: process.env.NODE_ENV === 'production' ? false : true,
+        migrationsRun: false,
         ssl:
           configService.get<string>('DB_SSL') === 'true'
             ? { rejectUnauthorized: false }

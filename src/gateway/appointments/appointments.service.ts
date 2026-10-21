@@ -7,7 +7,11 @@ import { Appointment } from 'src/modules/appointments/entities/appointment.entit
 export class AppointmentsService {
   constructor(private readonly websocketService: WebSocketService) {}
 
-  notifyBookingConfirmed(userId: string, appointment: Appointment, accountType: AccountType): void {
+  notifyBookingConfirmed(
+    userId: string,
+    appointment: Appointment,
+    accountType: AccountType,
+  ): void {
     const data = {
       appointment,
       status: 'CONFIRMED',
@@ -20,15 +24,21 @@ export class AppointmentsService {
     });
 
     void this.websocketService.emitToAccount(
-      accountType, userId,
+      accountType,
+      userId,
       'appointment:booking-status',
       data,
     );
 
-    void this.websocketService.emitToAccount(accountType, userId, 'notification', {
-      title: 'Đặt lịch thành công',
-      ...data,
-      type: 'APPOINTMENT',
-    });
+    void this.websocketService.emitToAccount(
+      accountType,
+      userId,
+      'notification',
+      {
+        title: 'Đặt lịch thành công',
+        ...data,
+        type: 'APPOINTMENT',
+      },
+    );
   }
 }

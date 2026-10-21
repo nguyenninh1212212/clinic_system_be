@@ -95,9 +95,16 @@ export class PatientQueryDto {
 
 export class VerifyProfileRequestDto {
   @ApiProperty() @IsUUID() patientId: string;
-  @ApiProperty() @IsString() @MinLength(8) @MaxLength(200) verificationReference: string;
+  @ApiProperty()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(200)
+  verificationReference: string;
 }
 
 export class RequestFamilyProfileDto extends CreatePatientDto {
-  @ApiPropertyOptional({ enum: PatientRelationship }) @IsOptional() @IsEnum(PatientRelationship) relationship?: PatientRelationship;
+  @ApiPropertyOptional({ enum: PatientRelationship })
+  @IsOptional()
+  @IsEnum(PatientRelationship)
+  relationship?: PatientRelationship;
 }

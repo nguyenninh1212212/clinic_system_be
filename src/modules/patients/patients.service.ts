@@ -141,7 +141,11 @@ export class PatientsService {
 
   async findMe(patientAccountId: string): Promise<Patient | null> {
     return this.patientRepo.findOne({
-      where: { patientAccountId, isActive: true, ownershipVerifiedAt: Not(IsNull()) },
+      where: {
+        patientAccountId,
+        isActive: true,
+        ownershipVerifiedAt: Not(IsNull()),
+      },
       select: {
         id: true,
         patientCode: true,
@@ -169,27 +173,85 @@ export class PatientsService {
     return this.findById(saved.id);
   }
 
-  async requestProfile(dto: CreatePatientDto, patientAccountId: string, relationship = PatientRelationship.SELF) {
-    if (relationship === PatientRelationship.SELF && await this.patientRepo.existsBy({ patientAccountId })) throw new ConflictException('Tài khoản đã có hồ sơ chính chủ');
-    const repository = this.patientRepo.manager.getRepository(PatientProfileRequest);
-    const requestKey = secretDigest(JSON.stringify({ relationship, data: Object.fromEntries(Object.entries(dto).sort(([a],[b]) => a.localeCompare(b))) }));
-    const pending = await repository.findOneBy({ patientAccountId, requestKey, status: 'PENDING_APPROVAL' });
+  async requestProfile(
+    dto: CreatePatientDto,
+    patientAccountId: string,
+    relationship = PatientRelationship.SELF,
+  ) {
+    if (
+      relationship === PatientRelationship.SELF &&
+      (await this.patientRepo.existsBy({ patientAccountId }))
+    )
+      throw new ConflictException('Tài khoản đã có hồ sơ chính chủ');
+    const repository = this.patientRepo.manager.getRepository(
+      PatientProfileRequest,
+    );
+    const requestKey = secretDigest(
+      JSON.stringify({
+        relationship,
+        data: Object.fromEntries(
+          Object.entries(dto).sort(([a], [b]) => a.localeCompare(b)),
+        ),
+      }),
+    );
+    const pending = await repository.findOneBy({
+      patientAccountId,
+      requestKey,
+      status: 'PENDING_APPROVAL',
+    });
     if (pending) return pending;
-    await repository.createQueryBuilder().insert().values({ patientAccountId, requestKey, relationship, profileData: dto }).orIgnore().execute();
-    return repository.findOneByOrFail({ patientAccountId, requestKey, status: 'PENDING_APPROVAL' });
+    await repository
+      .createQueryBuilder()
+      .insert()
+      .values({ patientAccountId, requestKey, relationship, profileData: dto })
+      .orIgnore()
+      .execute();
+    return repository.findOneByOrFail({
+      patientAccountId,
+      requestKey,
+      status: 'PENDING_APPROVAL',
+    });
   }
 
   profileRequests(patientAccountId?: string) {
-    return this.patientRepo.manager.getRepository(PatientProfileRequest).find({ where: patientAccountId ? { patientAccountId } : { status: 'PENDING_APPROVAL' }, order: { createdAt: 'DESC' }, take: 100 });
+    return this.patientRepo.manager.getRepository(PatientProfileRequest).find({
+      where: patientAccountId
+        ? { patientAccountId }
+        : { status: 'PENDING_APPROVAL' },
+      order: { createdAt: 'DESC' },
+      take: 100,
+    });
   }
 
-  async verifyProfileRequest(id: string, patientId: string, reference: string, actor: AccountActor) {
-    return this.patientRepo.manager.transaction(async manager => {
+  async verifyProfileRequest(
+    id: string,
+    patientId: string,
+    reference: string,
+    actor: AccountActor,
+  ) {
+    return this.patientRepo.manager.transaction(async (manager) => {
       const repository = manager.getRepository(PatientProfileRequest);
-      const request = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
-      if (!request || request.status !== 'PENDING_APPROVAL') throw new ConflictException('Yêu cầu không còn chờ xác minh');
-      const verification = await this.access.issueVerification(patientId, { patientAccountId: request.patientAccountId, relationship: request.relationship, verificationReference: reference }, actor, manager);
-      await repository.update(id, { status: 'VERIFIED', patientId, reviewedByStaffId: actor.id });
+      const request = await repository.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!request || request.status !== 'PENDING_APPROVAL')
+        throw new ConflictException('Yêu cầu không còn chờ xác minh');
+      const verification = await this.access.issueVerification(
+        patientId,
+        {
+          patientAccountId: request.patientAccountId,
+          relationship: request.relationship,
+          verificationReference: reference,
+        },
+        actor,
+        manager,
+      );
+      await repository.update(id, {
+        status: 'VERIFIED',
+        patientId,
+        reviewedByStaffId: actor.id,
+      });
       return verification;
     });
   }
@@ -207,7 +269,9 @@ export class PatientsService {
   }
 
   async updateMySelf(patientAccountId: string, dto: UpdatePatientDto) {
-    const existing = await this.patientRepo.findOne({ where: { patientAccountId } });
+    const existing = await this.patientRepo.findOne({
+      where: { patientAccountId },
+    });
     if (!existing) throw new NotFoundException(`Không tìm thấy bệnh nhân `);
 
     await this.assertNoDuplicate(dto, existing.id);

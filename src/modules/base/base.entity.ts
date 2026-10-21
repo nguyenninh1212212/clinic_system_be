@@ -31,14 +31,30 @@ export abstract class BaseEntity extends TypeOrmBase {
   @Column({ name: 'updated_by', nullable: true })
   updatedBy: string;
 
-  @Column({ name: 'created_by_patient_account_id', type: 'uuid', nullable: true })
+  @Column({
+    name: 'created_by_patient_account_id',
+    type: 'uuid',
+    nullable: true,
+  })
   createdByPatientAccountId: string | null;
-  @Column({ name: 'updated_by_patient_account_id', type: 'uuid', nullable: true })
+  @Column({
+    name: 'updated_by_patient_account_id',
+    type: 'uuid',
+    nullable: true,
+  })
   updatedByPatientAccountId: string | null;
-  @ManyToOne('PatientAccount', { eager: false, nullable: true, onDelete: 'RESTRICT' })
+  @ManyToOne('PatientAccount', {
+    eager: false,
+    nullable: true,
+    onDelete: 'RESTRICT',
+  })
   @JoinColumn({ name: 'created_by_patient_account_id' })
   createdByPatientAccount: PatientAccount;
-  @ManyToOne('PatientAccount', { eager: false, nullable: true, onDelete: 'RESTRICT' })
+  @ManyToOne('PatientAccount', {
+    eager: false,
+    nullable: true,
+    onDelete: 'RESTRICT',
+  })
   @JoinColumn({ name: 'updated_by_patient_account_id' })
   updatedByPatientAccount: PatientAccount;
 

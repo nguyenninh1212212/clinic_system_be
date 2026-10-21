@@ -291,29 +291,75 @@ export class AppointmentsService {
     };
   }
 
-  async assertCanBook(dto: CreateAppointmentDto, actor: Pick<AccountActor, 'id' | 'accountType'>) {
+  async assertCanBook(
+    dto: CreateAppointmentDto,
+    actor: Pick<AccountActor, 'id' | 'accountType'>,
+  ) {
     await this.sessions.account(actor.accountType, actor.id);
-    if (!(await this.appointmentRepo.manager.getRepository(Patient).existsBy({ id: dto.patientId, isActive: true }))) throw new NotFoundException('Hồ sơ bệnh nhân không hoạt động');
-    if (actor.accountType === AccountType.PATIENT) await this.access.assertPatientAccess(actor, dto.patientId, PatientAccessLevel.BOOKING_ONLY);
-    else if (actor.accountType !== AccountType.STAFF) throw new ForbiddenException();
+    if (
+      !(await this.appointmentRepo.manager
+        .getRepository(Patient)
+        .existsBy({ id: dto.patientId, isActive: true }))
+    )
+      throw new NotFoundException('Hồ sơ bệnh nhân không hoạt động');
+    if (actor.accountType === AccountType.PATIENT)
+      await this.access.assertPatientAccess(
+        actor,
+        dto.patientId,
+        PatientAccessLevel.BOOKING_ONLY,
+      );
+    else if (actor.accountType !== AccountType.STAFF)
+      throw new ForbiddenException();
   }
-  async create(dto: CreateAppointmentDto, actor: Pick<AccountActor, 'id' | 'accountType'>) {
+  async create(
+    dto: CreateAppointmentDto,
+    actor: Pick<AccountActor, 'id' | 'accountType'>,
+  ) {
     await this.assertCanBook(dto, actor);
     const appointmentDate = new Date(dto.appointmentDate);
     await this.validateSchedule(dto.doctorId, appointmentDate);
-    const patient = await this.appointmentRepo.manager.getRepository(Patient).findOneByOrFail({ id: dto.patientId });
-    const bookingType = actor.accountType === AccountType.STAFF ? BookingType.RECEPTION_WALK_IN
-      : patient.patientAccountId === actor.id ? BookingType.SELF : BookingType.PROXY_FAMILY;
-    const saved = await this.appointmentRepo.save(this.appointmentRepo.create({
-      patientId: dto.patientId, doctorId: dto.doctorId, appointmentDate, notes: dto.notes, bookingType,
-      ...(actor.accountType === AccountType.STAFF ? { bookedByUserId: actor.id, createdBy: actor.id, updatedBy: actor.id } : { bookedByPatientAccountId: actor.id, createdByPatientAccountId: actor.id, updatedByPatientAccountId: actor.id }),
-    }));
+    const patient = await this.appointmentRepo.manager
+      .getRepository(Patient)
+      .findOneByOrFail({ id: dto.patientId });
+    const bookingType =
+      actor.accountType === AccountType.STAFF
+        ? BookingType.RECEPTION_WALK_IN
+        : patient.patientAccountId === actor.id
+          ? BookingType.SELF
+          : BookingType.PROXY_FAMILY;
+    const saved = await this.appointmentRepo.save(
+      this.appointmentRepo.create({
+        patientId: dto.patientId,
+        doctorId: dto.doctorId,
+        appointmentDate,
+        notes: dto.notes,
+        bookingType,
+        ...(actor.accountType === AccountType.STAFF
+          ? {
+              bookedByUserId: actor.id,
+              createdBy: actor.id,
+              updatedBy: actor.id,
+            }
+          : {
+              bookedByPatientAccountId: actor.id,
+              createdByPatientAccountId: actor.id,
+              updatedByPatientAccountId: actor.id,
+            }),
+      }),
+    );
     this.scheduleAutoCancel(saved.id, saved.appointmentDate);
-    this.appointmentServiceGateway.notifyBookingConfirmed(actor.id, saved, actor.accountType);
+    this.appointmentServiceGateway.notifyBookingConfirmed(
+      actor.id,
+      saved,
+      actor.accountType,
+    );
     return saved;
   }
 
-  async findMyBookings(actor: Pick<AccountActor, 'id' | 'accountType'>, query: AppointmentQueryDto) {
+  async findMyBookings(
+    actor: Pick<AccountActor, 'id' | 'accountType'>,
+    query: AppointmentQueryDto,
+  ) {
     const {
       page = 1,
       limit = 10,
@@ -325,7 +371,17 @@ export class AppointmentsService {
       dateTo,
     } = query;
     const where: FindOptionsWhere<Appointment> = {
-      ...(actor.accountType === AccountType.STAFF ? { bookedByUserId: actor.id } : { bookedByPatientAccountId: actor.id, patientId: In(await this.access.profileIds(actor.id, PatientAccessLevel.BOOKING_ONLY)) }),
+      ...(actor.accountType === AccountType.STAFF
+        ? { bookedByUserId: actor.id }
+        : {
+            bookedByPatientAccountId: actor.id,
+            patientId: In(
+              await this.access.profileIds(
+                actor.id,
+                PatientAccessLevel.BOOKING_ONLY,
+              ),
+            ),
+          }),
       ...(doctorName
         ? { doctor: { user: { fullName: ILike(`%${doctorName}%`) } } }
         : {}),
@@ -376,17 +432,46 @@ export class AppointmentsService {
     };
   }
 
-  async assertCanRead(id: string, actor: Pick<AccountActor, 'id' | 'accountType'>, level = PatientAccessLevel.FULL_ACCESS) {
+  async assertCanRead(
+    id: string,
+    actor: Pick<AccountActor, 'id' | 'accountType'>,
+    level = PatientAccessLevel.FULL_ACCESS,
+  ) {
     const appointment = await this.appointmentRepo.findOneBy({ id });
     if (!appointment) throw new NotFoundException('Không tìm thấy lịch hẹn');
-    if (actor.accountType === AccountType.PATIENT) await this.access.assertPatientAccess(actor, appointment.patientId, level);
+    if (actor.accountType === AccountType.PATIENT)
+      await this.access.assertPatientAccess(
+        actor,
+        appointment.patientId,
+        level,
+      );
     return appointment;
   }
   async cancelForPatient(id: string, actor: AccountActor) {
-    const appointment = await this.assertCanRead(id, actor, PatientAccessLevel.BOOKING_ONLY);
-    if (appointment.bookedByPatientAccountId !== actor.id || ![AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED].includes(appointment.status)) throw new ForbiddenException('Chỉ hủy lịch đã đặt của mình trước khi tiếp nhận');
-    const result = await this.appointmentRepo.update({ id, bookedByPatientAccountId: actor.id, status: In([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED]) }, { status: AppointmentStatus.CANCELLED });
-    if (!result.affected) throw new BadRequestException('Trạng thái lịch hẹn đã thay đổi');
+    const appointment = await this.assertCanRead(
+      id,
+      actor,
+      PatientAccessLevel.BOOKING_ONLY,
+    );
+    if (
+      appointment.bookedByPatientAccountId !== actor.id ||
+      ![AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED].includes(
+        appointment.status,
+      )
+    )
+      throw new ForbiddenException(
+        'Chỉ hủy lịch đã đặt của mình trước khi tiếp nhận',
+      );
+    const result = await this.appointmentRepo.update(
+      {
+        id,
+        bookedByPatientAccountId: actor.id,
+        status: In([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED]),
+      },
+      { status: AppointmentStatus.CANCELLED },
+    );
+    if (!result.affected)
+      throw new BadRequestException('Trạng thái lịch hẹn đã thay đổi');
     return { id, status: AppointmentStatus.CANCELLED };
   }
 

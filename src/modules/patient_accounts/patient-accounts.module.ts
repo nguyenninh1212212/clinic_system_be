@@ -1,3 +1,5 @@
+import { AdminPatientAccountsController } from './admin-patient-accounts.controller';
+import { AdminPatientAccountsService } from './admin-patient-accounts.service';
 import { Module } from '@nestjs/common';
 import { PassportModule } from '@nestjs/passport';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -24,9 +26,10 @@ import {
     ]),
     PassportModule.register({ session: false }),
   ],
-  controllers: [PatientAuthController],
+  controllers: [PatientAuthController, AdminPatientAccountsController],
   providers: [
     PatientAccountsService,
+    AdminPatientAccountsService,
     PasswordResetDeliveryService,
     SocialAuthService,
     GoogleStrategy,

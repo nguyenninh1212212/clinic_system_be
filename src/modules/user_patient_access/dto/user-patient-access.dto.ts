@@ -1,21 +1,20 @@
 import {
-  IsBoolean,
-  IsEnum,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  IsUUID,
-  MinLength,
-  MaxLength,
-  Matches,
-} from 'class-validator';
-import { Transform } from 'class-transformer';
-import {
   ApiProperty,
   ApiPropertyOptional,
   PartialType,
   PickType,
 } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
+import {
+  IsBoolean,
+  IsEnum,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
 import {
   PatientAccessLevel,
   PatientRelationship,
@@ -82,13 +81,23 @@ export class MyPatientsQueryDto {
 }
 
 export class RequestIdentityLinkDto {
-  @ApiProperty({ description: 'Số định danh trên hồ sơ bệnh nhân cần liên kết chính chủ' })
-  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value)
-  @IsString() @MinLength(6) @MaxLength(20)
+  @ApiProperty({
+    description: 'Số định danh trên hồ sơ bệnh nhân cần liên kết chính chủ',
+  })
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @MinLength(6)
+  @MaxLength(20)
   identityNumber: string;
 }
 export class ConfirmIdentityLinkDto {
   @ApiProperty() @IsUUID() challengeId: string;
-  @ApiProperty({ description: 'OTP 6 chữ số gửi tới điện thoại đã lưu trong hồ sơ' })
-  @IsString() @Matches(/^\d{6}$/) otp: string;
+  @ApiProperty({
+    description: 'OTP 6 chữ số gửi tới điện thoại đã lưu trong hồ sơ',
+  })
+  @IsString()
+  @Matches(/^\d{6}$/)
+  otp: string;
 }

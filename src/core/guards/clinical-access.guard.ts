@@ -29,7 +29,8 @@ export class ClinicalAccessGuard implements CanActivate {
     }>();
     const actor = req.user;
     const write = !['GET', 'HEAD'].includes(req.method);
-    if (write && actor.accountType !== AccountType.STAFF) throw new ForbiddenException('Bệnh nhân không được ghi đơn thuốc');
+    if (write && actor.accountType !== AccountType.STAFF)
+      throw new ForbiddenException('Bệnh nhân không được ghi đơn thuốc');
     const isItems =
       req.baseUrl?.includes('prescription-items') ||
       req.originalUrl.split('?')[0].includes('/prescription-items');
@@ -65,9 +66,9 @@ export class ClinicalAccessGuard implements CanActivate {
       if (exam?.doctor?.userId !== actor.id)
         throw new ForbiddenException('Chỉ bác sĩ phụ trách được tạo đơn');
     } else if (!(await this.access.allowed(actor, 'PRESCRIPTION', 'READ'))) {
-      const doctor = actor.accountType === AccountType.STAFF && await this.db
-        .getRepository(Doctor)
-        .existsBy({ userId: actor.id });
+      const doctor =
+        actor.accountType === AccountType.STAFF &&
+        (await this.db.getRepository(Doctor).existsBy({ userId: actor.id }));
       if (doctor && !req.originalUrl.split('?')[0].endsWith('/charts'))
         return true;
       if (!req.query.patientId)

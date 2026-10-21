@@ -74,7 +74,10 @@ describe('InventoryService', () => {
 
   it('should reject empty excel file import', async () => {
     await expect(
-      service.importFromExcel(new TextEncoder().encode('not-a-valid-xlsx').buffer, 'test.txt'),
+      service.importFromExcel(
+        new TextEncoder().encode('not-a-valid-xlsx').buffer,
+        'test.txt',
+      ),
     ).rejects.toThrow('Chỉ hỗ trợ file Excel có định dạng .xlsx');
   });
 });

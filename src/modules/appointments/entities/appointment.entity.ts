@@ -17,7 +17,9 @@ import { AppointmentStatus, BookingType } from 'src/core/enums/commom.enum';
 import { User } from '../../users/entities/user.entity';
 
 @Entity('appointments')
-@Check('NOT (booked_by_user_id IS NOT NULL AND booked_by_patient_account_id IS NOT NULL)')
+@Check(
+  'NOT (booked_by_user_id IS NOT NULL AND booked_by_patient_account_id IS NOT NULL)',
+)
 @Index(['bookedByPatientAccountId', 'appointmentDate'])
 export class Appointment extends BaseEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -35,7 +37,11 @@ export class Appointment extends BaseEntity {
   @Column({ name: 'booked_by_user_id', nullable: true })
   bookedByUserId: string;
 
-  @Column({ name: 'booked_by_patient_account_id', type: 'uuid', nullable: true })
+  @Column({
+    name: 'booked_by_patient_account_id',
+    type: 'uuid',
+    nullable: true,
+  })
   bookedByPatientAccountId: string | null;
   @ManyToOne('PatientAccount', { nullable: true, onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'booked_by_patient_account_id' })

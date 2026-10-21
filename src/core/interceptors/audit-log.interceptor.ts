@@ -41,8 +41,14 @@ export class AuditLogInterceptor implements NestInterceptor {
         from(
           this.auditLogsService
             .log({
-              userId: request.user?.accountType === AccountType.STAFF ? request.user.id : undefined,
-              patientAccountId: request.user?.accountType === AccountType.PATIENT ? request.user.id : undefined,
+              userId:
+                request.user?.accountType === AccountType.STAFF
+                  ? request.user.id
+                  : undefined,
+              patientAccountId:
+                request.user?.accountType === AccountType.PATIENT
+                  ? request.user.id
+                  : undefined,
               action,
               entityName,
               entityId:

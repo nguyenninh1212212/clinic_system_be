@@ -39,12 +39,10 @@ export class SessionService {
   async account(type: AccountType, id: string) {
     const account =
       type === AccountType.STAFF
-        ? await this.db
-            .getRepository(User)
-            .findOne({
-              where: { id, isActive: true },
-              relations: { position: true },
-            })
+        ? await this.db.getRepository(User).findOne({
+            where: { id, isActive: true },
+            relations: { position: true },
+          })
         : await this.db
             .getRepository(PatientAccount)
             .findOneBy({ id, isActive: true });
@@ -213,7 +211,8 @@ export class SessionService {
   async refresh(token: string, type: AccountType) {
     const claims = await this.refreshClaims(token, type);
     const account = await this.account(type, claims.sub);
-    if (account.authVersion !== claims.authVersion) throw new UnauthorizedException('Thông tin xác thực đã thay đổi');
+    if (account.authVersion !== claims.authVersion)
+      throw new UnauthorizedException('Thông tin xác thực đã thay đổi');
     const accessToken = await this.jwt.signAsync(
       {
         ...this.claims(account, type, claims.sessionId),

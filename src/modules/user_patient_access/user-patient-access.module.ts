@@ -21,7 +21,11 @@ import { PatientAccount } from '../patient_accounts/entities/patient-account.ent
     ]),
   ],
   controllers: [UserPatientAccessController],
-  providers: [UserPatientAccessService, PatientIdentityLinkService, ZaloZnsDeliveryService],
+  providers: [
+    UserPatientAccessService,
+    PatientIdentityLinkService,
+    ZaloZnsDeliveryService,
+  ],
   exports: [UserPatientAccessService],
 })
 export class UserPatientAccessModule {}

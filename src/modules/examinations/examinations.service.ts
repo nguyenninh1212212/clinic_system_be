@@ -46,7 +46,9 @@ export class ExaminationsService {
     const pageNumber = Number(page);
     const limitNumber = Number(limit);
     const where: FindOptionsWhere<Examination> = {
-      ...(query.patientId ? { appointment: { patientId: query.patientId } } : {}),
+      ...(query.patientId
+        ? { appointment: { patientId: query.patientId } }
+        : {}),
       ...(doctorId ? { doctorId } : {}),
       ...(appointmentId ? { appointmentId } : {}),
       ...(icd10Code ? { icd10Code: ILike(`%${icd10Code}%`) } : {}),

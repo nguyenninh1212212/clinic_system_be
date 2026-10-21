@@ -144,18 +144,36 @@ export class CommerceWorkflowService implements OnModuleInit, OnModuleDestroy {
     if (!event.payload.patientId) return;
     const payload = { eventId: event.id, ...event.payload };
     const patients = await this.db.getRepository(Patient).find({
-      where: { id: event.payload.patientId, patientAccountId: Not(IsNull()), ownershipVerifiedAt: Not(IsNull()), isActive: true },
+      where: {
+        id: event.payload.patientId,
+        patientAccountId: Not(IsNull()),
+        ownershipVerifiedAt: Not(IsNull()),
+        isActive: true,
+      },
       select: { id: true, patientAccountId: true },
     });
     const grants = await this.db.getRepository(UserPatientAccess).find({
-      where: { patientId: event.payload.patientId, isActive: true, status: AccessStatus.ACTIVE, accessLevel: PatientAccessLevel.FULL_ACCESS, verifiedAt: Not(IsNull()), patient: { isActive: true } },
+      where: {
+        patientId: event.payload.patientId,
+        isActive: true,
+        status: AccessStatus.ACTIVE,
+        accessLevel: PatientAccessLevel.FULL_ACCESS,
+        verifiedAt: Not(IsNull()),
+        patient: { isActive: true },
+      },
       select: { patientAccountId: true },
     });
     const recipients = new Set([
       ...patients.map((patient) => patient.patientAccountId!),
       ...grants.map((grant) => grant.patientAccountId),
     ]);
-    for (const id of recipients) await this.sockets.emitToAccount(AccountType.PATIENT, id, event.type, payload);
+    for (const id of recipients)
+      await this.sockets.emitToAccount(
+        AccountType.PATIENT,
+        id,
+        event.type,
+        payload,
+      );
     const staffRecipients = new Set<string>();
     if (
       event.type.startsWith('INVOICE.') ||
@@ -178,7 +196,12 @@ export class CommerceWorkflowService implements OnModuleInit, OnModuleDestroy {
       for (const user of staff) staffRecipients.add(user.id);
     }
     for (const userId of staffRecipients)
-      await this.sockets.emitToAccount(AccountType.STAFF, userId, event.type, payload);
+      await this.sockets.emitToAccount(
+        AccountType.STAFF,
+        userId,
+        event.type,
+        payload,
+      );
     if (event.type.startsWith('PHARMACY.')) {
       // Department room is assigned by the server JWT handshake, never by the client.
       this.sockets.emitToDepartment('PHARMACY', event.type, {

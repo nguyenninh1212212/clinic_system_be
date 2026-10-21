@@ -16,7 +16,10 @@ import { CommerceActor } from './commerce-actor.interface';
 
 @Injectable()
 export class CommerceAccessService {
-  constructor(private readonly db: DataSource, private readonly profiles: UserPatientAccessService) {}
+  constructor(
+    private readonly db: DataSource,
+    private readonly profiles: UserPatientAccessService,
+  ) {}
 
   async allowed(
     actor: CommerceActor,
@@ -53,7 +56,8 @@ export class CommerceAccessService {
     actor: CommerceActor,
     manager = this.db.manager,
   ): Promise<void> {
-    if (actor.accountType !== AccountType.STAFF) throw new ForbiddenException('Chỉ nhân sự được thực hiện thao tác này');
+    if (actor.accountType !== AccountType.STAFF)
+      throw new ForbiddenException('Chỉ nhân sự được thực hiện thao tác này');
     if (await manager.getRepository(Doctor).existsBy({ userId: actor.id }))
       throw new ForbiddenException('Bác sĩ không được xác nhận thanh toán');
   }
@@ -62,10 +66,16 @@ export class CommerceAccessService {
     patientId: string,
     manager = this.db.manager,
   ): Promise<void> {
-    await this.profiles.assertPatientAccess(actor, patientId, undefined, manager);
+    await this.profiles.assertPatientAccess(
+      actor,
+      patientId,
+      undefined,
+      manager,
+    );
   }
   async profileIds(actor: CommerceActor, manager = this.db.manager) {
-    if (actor.accountType !== AccountType.PATIENT) throw new ForbiddenException('Không có quyền xem hồ sơ bệnh nhân');
+    if (actor.accountType !== AccountType.PATIENT)
+      throw new ForbiddenException('Không có quyền xem hồ sơ bệnh nhân');
     return this.profiles.profileIds(actor.id, undefined, manager);
   }
   async invoice(

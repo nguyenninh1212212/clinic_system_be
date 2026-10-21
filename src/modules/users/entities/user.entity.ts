@@ -20,7 +20,8 @@ import { UserProvider } from './user-provider.entity';
 @Entity('users')
 @Check("role::text IN ('ADMIN', 'SUPER_ADMIN', 'MANAGER', 'STAFF')")
 export class User extends BaseEntity {
-  @Column({ name: 'auth_version', type: 'int', default: 0 }) authVersion: number;
+  @Column({ name: 'auth_version', type: 'int', default: 0 })
+  authVersion: number;
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
@@ -48,11 +49,9 @@ export class User extends BaseEntity {
   @Column({ name: 'department_id', nullable: true })
   departmentId: number;
 
-  /** FK tới bảng positions */
   @Column({ name: 'position_id', nullable: true })
   positionId: number;
 
-  /** Vị trí công việc */
   @ManyToOne(() => Position, (position: Position) => position.users, {
     nullable: true,
     eager: false,

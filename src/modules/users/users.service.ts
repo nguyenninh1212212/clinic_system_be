@@ -5,11 +5,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { AuthProvider, UserRole } from 'src/core/enums/commom.enum';
+import { AccountType, STAFF_ROLES } from 'src/core/identity/account-type';
 import { PasswordService } from 'src/core/identity/password.service';
 import { SessionService } from 'src/core/identity/session.service';
-import { AccountType, STAFF_ROLES } from 'src/core/identity/account-type';
-import { AuthProvider, UserRole } from 'src/core/enums/commom.enum';
 import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { MedicalRegisterDto } from '../auth/dto/medical-register.dto';
+import { Doctor } from '../doctors/entities/doctor.entity';
 import { Permission } from '../permissions/entities/permission.entity';
 import {
   ChangePasswordByUserDto,
@@ -24,8 +26,6 @@ import {
   IUserPaginationFilter,
   IUserPaginationResult,
 } from './interfaces/user.interface';
-import { MedicalRegisterDto } from '../auth/dto/medical-register.dto';
-import { Doctor } from '../doctors/entities/doctor.entity';
 
 @Injectable()
 export class UsersService {
@@ -42,27 +42,56 @@ export class UsersService {
   ) {}
 
   async findByEmail(email: string) {
-    return this.usersRepository
-      .createQueryBuilder('user')
-      .addSelect('user.password')
-      .where('user.email = :email', { email })
-      .getOne();
+    const user = await this.usersRepository.findOne({
+      where: { email: email },
+      select: {
+        id: true,
+        email: true,
+        password: true,
+        role: true,
+        avatar: true,
+        fullName: true,
+        phone: true,
+        isActive: true,
+      },
+    });
+    return user;
   }
 
   async findByUsername(username: string) {
-    return this.usersRepository.createQueryBuilder('user').addSelect('user.password').where('user.username = :username', { username }).getOne();
+    return await this.usersRepository.findOne({
+      where: { username },
+      select: {
+        id: true,
+        username: true,
+        password: true,
+        role: true,
+        avatar: true,
+        fullName: true,
+        isActive: true,
+        phone: true,
+      },
+    });
   }
 
   async findByPhone(phone: string) {
-    return this.usersRepository
-      .createQueryBuilder('user')
-      .addSelect('user.password')
-      .where('user.phone = :phone', { phone })
-      .getOne();
+    return await this.usersRepository.findOne({
+      where: { phone },
+      select: {
+        id: true,
+        phone: true,
+        password: true,
+        role: true,
+        avatar: true,
+        isActive: true,
+        fullName: true,
+      },
+    });
   }
 
   async create(user: CreateUserDto): Promise<IUser> {
-    if (!STAFF_ROLES.some(role => role === user.role)) throw new BadRequestException('users chỉ dành cho tài khoản nhân sự');
+    if (!STAFF_ROLES.some((role) => role === user.role))
+      throw new BadRequestException('users chỉ dành cho tài khoản nhân sự');
     user.email = user.email.trim().toLowerCase();
     const existingUser = await this.findByEmail(user.email);
     if (existingUser) {
@@ -95,7 +124,8 @@ export class UsersService {
   }
 
   async update(id: string, user: UpdateUserDto): Promise<IUser> {
-    if (!STAFF_ROLES.some(role => role === user.role)) throw new BadRequestException('Role nhân sự không hợp lệ');
+    if (!STAFF_ROLES.some((role) => role === user.role))
+      throw new BadRequestException('Role nhân sự không hợp lệ');
     const existingUser = await this.findById(id);
     if (!existingUser) {
       throw new BadRequestException('Không tìm thấy người dùng');
@@ -132,7 +162,10 @@ export class UsersService {
   }
 
   async updatePassword(userId: string, hashedPassword: string): Promise<void> {
-    await this.usersRepository.update(userId, { password: hashedPassword, authVersion: () => '"auth_version" + 1' });
+    await this.usersRepository.update(userId, {
+      password: hashedPassword,
+      authVersion: () => '"auth_version" + 1',
+    });
   }
 
   async findById(id: string): Promise<IUser | null> {
@@ -253,7 +286,10 @@ export class UsersService {
 
   async changePassword(id: string, password: string) {
     const hashedPassword = await this.passwords.hash(password);
-    await this.usersRepository.update(id, { password: hashedPassword, authVersion: () => '"auth_version" + 1' });
+    await this.usersRepository.update(id, {
+      password: hashedPassword,
+      authVersion: () => '"auth_version" + 1',
+    });
     await this.sessions.revoke(AccountType.STAFF, id);
     return true;
   }
@@ -273,8 +309,13 @@ export class UsersService {
     if (!isPasswordValid) {
       throw new BadRequestException('Old password is incorrect');
     }
-    const hashedPassword = await this.passwords.hash(changePasswordDto.password);
-    await this.usersRepository.update(id, { password: hashedPassword, authVersion: () => '"auth_version" + 1' });
+    const hashedPassword = await this.passwords.hash(
+      changePasswordDto.password,
+    );
+    await this.usersRepository.update(id, {
+      password: hashedPassword,
+      authVersion: () => '"auth_version" + 1',
+    });
     await this.sessions.revoke(AccountType.STAFF, id);
     return true;
   }
@@ -370,5 +411,4 @@ export class UsersService {
       throw error;
     }
   }
-
 }

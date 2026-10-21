@@ -11,11 +11,16 @@ export class JwtWsGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const client = context.switchToWs().getClient<Socket>();
     const header = client.handshake.headers.authorization;
-    const token: unknown = client.handshake.auth?.token ??
+    const token: unknown =
+      client.handshake.auth?.token ??
       (header?.startsWith('Bearer ') ? header.slice(7) : undefined);
-    if (typeof token !== 'string' || !token) throw new WsException('Missing access token');
+    if (typeof token !== 'string' || !token)
+      throw new WsException('Missing access token');
     try {
-      client.data.user = await this.sessions.authenticate(token, [AccountType.STAFF, AccountType.PATIENT]);
+      client.data.user = await this.sessions.authenticate(token, [
+        AccountType.STAFF,
+        AccountType.PATIENT,
+      ]);
       return true;
     } catch {
       throw new WsException('Invalid or expired access session');

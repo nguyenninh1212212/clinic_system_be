@@ -12,16 +12,14 @@ export class JwtGuard implements CanActivate {
   protected readonly types: readonly AccountType[] = [AccountType.STAFF];
   constructor(protected readonly sessions: SessionService) {}
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context
-      .switchToHttp()
-      .getRequest<{
-        headers: { authorization?: string };
-        user?: AccountActor;
-      }>();
+    const request = context.switchToHttp().getRequest<{
+      headers: { authorization?: string };
+      user?: AccountActor;
+    }>();
     const [scheme, token, extra] =
       request.headers.authorization?.split(' ') ?? [];
     if (scheme !== 'Bearer' || !token || extra)
-      throw new UnauthorizedException('Thiếu Bearer access token');
+      throw new UnauthorizedException('You should not be here');
     request.user = await this.sessions.authenticate(token, this.types);
     return true;
   }

@@ -86,7 +86,10 @@ export class PrescriptionsService {
       if (!patientId) throw new BadRequestException('Cần patientId');
       await this.access.patient(actor, patientId);
     }
-    if (actor.accountType === AccountType.STAFF && !(await this.access.allowed(actor, 'PRESCRIPTION', 'READ'))) {
+    if (
+      actor.accountType === AccountType.STAFF &&
+      !(await this.access.allowed(actor, 'PRESCRIPTION', 'READ'))
+    ) {
       const doctor = await this.prescriptionRepo.manager
         .getRepository(Doctor)
         .findOne({ where: { userId: actor.id }, select: { id: true } });

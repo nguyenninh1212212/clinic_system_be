@@ -40,7 +40,10 @@ export class Notification extends BaseEntity {
   @JoinColumn({ name: 'patient_account_id' })
   account: import('../../patient_accounts/entities/patient-account.entity').PatientAccount;
 
-  @ManyToOne(() => User, (user) => user.notifications, { nullable: true, onDelete: 'RESTRICT' })
+  @ManyToOne(() => User, (user) => user.notifications, {
+    nullable: true,
+    onDelete: 'RESTRICT',
+  })
   @JoinColumn({ name: 'user_id', referencedColumnName: 'id' })
   user: User;
 }

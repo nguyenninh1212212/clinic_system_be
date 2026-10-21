@@ -71,12 +71,10 @@ export class PatientIdentityLinkService {
     const otp = randomInt(0, 1_000_000).toString().padStart(6, '0');
     const expiresAt = new Date(Date.now() + TTL_SECONDS * 1000);
     const result = await this.db.transaction(async (manager) => {
-      const account = await manager
-        .getRepository(PatientAccount)
-        .findOne({
-          where: { id: actor.id, isActive: true },
-          lock: { mode: 'pessimistic_write' },
-        });
+      const account = await manager.getRepository(PatientAccount).findOne({
+        where: { id: actor.id, isActive: true },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!account) throw new ForbiddenException();
       const candidates = await manager
         .getRepository(Patient)
@@ -94,12 +92,10 @@ export class PatientIdentityLinkService {
         .take(2)
         .getMany();
       const candidate = candidates.length === 1 ? candidates[0] : null;
-      const alreadyOwned = await manager
-        .getRepository(Patient)
-        .existsBy({
-          patientAccountId: actor.id,
-          ...(candidate ? { id: Not(candidate.id) } : {}),
-        });
+      const alreadyOwned = await manager.getRepository(Patient).existsBy({
+        patientAccountId: actor.id,
+        ...(candidate ? { id: Not(candidate.id) } : {}),
+      });
       const patient =
         candidate &&
         candidate.phone?.trim() &&

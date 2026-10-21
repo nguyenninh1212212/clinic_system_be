@@ -1,5 +1,11 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsString, IsOptional, Min, ValidateNested } from 'class-validator';
+import {
+  IsInt,
+  IsString,
+  IsOptional,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import { ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { CreateDoctorDto } from '../../doctors/dto/create-doctor.dto';
 import { RegisterDto } from './social-login.dto';

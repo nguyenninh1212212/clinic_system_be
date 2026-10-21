@@ -35,12 +35,18 @@ export class NotificationListenerController {
         recipientType: payload.accountType,
       });
 
-      this.notificationGatewayService.sendNotificationToAccount(payload.accountType, payload.accountId, {
-        message: payload.message,
-        type: payload.type,
-        title: payload.title,
-      });
-      this.logger.log(`Đã gửi thông báo tới người dùng ID: ${payload.accountId}`);
+      this.notificationGatewayService.sendNotificationToAccount(
+        payload.accountType,
+        payload.accountId,
+        {
+          message: payload.message,
+          type: payload.type,
+          title: payload.title,
+        },
+      );
+      this.logger.log(
+        `Đã gửi thông báo tới người dùng ID: ${payload.accountId}`,
+      );
       channel.ack(message);
     } catch (error: any) {
       this.logger.error(
