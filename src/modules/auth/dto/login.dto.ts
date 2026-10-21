@@ -1,11 +1,10 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, ValidateIf } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+import { IsNotEmpty, IsString } from 'class-validator';
 
 export class LoginDto {
-  @ValidateIf((body: LoginDto) => body.identifier !== undefined)
   @IsString()
   @IsNotEmpty()
-  @ApiPropertyOptional({ description: 'Email hoặc số điện thoại đăng nhập' })
+  @ApiProperty({ description: 'Email hoặc số điện thoại đăng nhập' })
   identifier: string;
 
   @IsNotEmpty()

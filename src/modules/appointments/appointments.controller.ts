@@ -35,6 +35,7 @@ import {
 @ApiTags('Appointments')
 @ApiBearerAuth()
 @UseGuards(JwtGuard, RolesGuard)
+@Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
 @Controller('appointments')
 export class AppointmentsController {
   constructor(
@@ -85,13 +86,6 @@ export class AppointmentsController {
   }
 
   @Get()
-  @Roles(
-    UserRole.ADMIN,
-    UserRole.SUPER_ADMIN,
-    UserRole.STAFF,
-    UserRole.MANAGER,
-    UserRole.USER,
-  )
   @ApiOperation({ summary: 'Danh sách lịch hẹn' })
   async findAll(@Query() query: AppointmentQueryDto) {
     return await this.appointmentsService.findAll(query);
@@ -159,6 +153,7 @@ export class AppointmentsController {
   }
 
   @Delete(':id')
+  @Roles(UserRole.SUPER_ADMIN)
   @ApiParam({ name: 'id' })
   @ApiOperation({ summary: 'Xóa lịch hẹn (chỉ ở trạng thái PENDING)' })
   async remove(@Param('id') id: string) {

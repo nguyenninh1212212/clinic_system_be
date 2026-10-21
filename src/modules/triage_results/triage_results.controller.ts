@@ -1,3 +1,7 @@
+import { Roles } from 'src/core/decorators/roles.decorator';
+import { UserRole } from 'src/core/enums/commom.enum';
+import { RolesGuard } from 'src/core/guards/roles.guard';
+import { JwtGuard } from 'src/core/guards/jwt.guard';
 import {
   Controller,
   Get,
@@ -7,6 +11,7 @@ import {
   Param,
   Delete,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { TriageResultsService } from './triage_results.service';
 import {
@@ -17,6 +22,8 @@ import { UpdateTriageResultDto } from './dto/update-triage_result.dto';
 import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 
+@UseGuards(JwtGuard, RolesGuard)
+@Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.STAFF)
 @Controller('triage-results')
 export class TriageResultsController {
   constructor(private readonly triageResultsService: TriageResultsService) {}
@@ -50,6 +57,7 @@ export class TriageResultsController {
   }
 
   @Delete(':id')
+  @Roles(UserRole.SUPER_ADMIN)
   remove(@Param('id') id: string) {
     return this.triageResultsService.remove(+id);
   }

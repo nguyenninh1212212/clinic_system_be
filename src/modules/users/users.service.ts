@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -23,6 +24,8 @@ import {
   IUserPaginationResult,
 } from './interfaces/user.interface';
 import { RegisterDto } from '../auth/dto/social-login.dto';
+import { MedicalRegisterDto } from '../auth/dto/medical-register.dto';
+import { Doctor } from '../doctors/entities/doctor.entity';
 import { SocialProfile } from '../auth/social-auth.service';
 import { Patient } from '../patients/entities/patient.entity';
 import { PatientsService } from '../patients/patients.service';
@@ -305,39 +308,16 @@ export class UsersService {
   }
 
   async register(registerDto: RegisterDto): Promise<User> {
-    const email = registerDto.email.toLowerCase();
+    const email = registerDto.email.trim().toLowerCase();
     const existingUser = await this.findByEmail(email);
 
     if (existingUser) {
-      if (existingUser.password) {
-        throw new BadRequestException(
-          'Email đã tồn tại. Vui lòng đăng nhập bằng mật khẩu.',
-        );
-      }
-      const hashedPassword = await this.hashPassword(registerDto.password);
-      existingUser.password = hashedPassword;
-      if (!existingUser.fullName && registerDto.fullName) {
-        existingUser.fullName = registerDto.fullName;
-      }
-      await this.usersRepository.save(existingUser);
-
-      const hasLocal = await this.userProviderRepository.findOne({
-        where: { userId: existingUser.id, provider: AuthProvider.LOCAL },
-      });
-      if (!hasLocal) {
-        await this.userProviderRepository.save(
-          this.userProviderRepository.create({
-            userId: existingUser.id,
-            provider: AuthProvider.LOCAL,
-            providerId: existingUser.id,
-            providerEmail: existingUser.email,
-          }),
-        );
-      }
-
-      await this.linkPatientProfile(existingUser.id, existingUser.email);
-
-      return existingUser;
+      throw new ConflictException(
+        'Email đã tồn tại. Vui lòng đăng nhập hoặc khôi phục mật khẩu.',
+      );
+    }
+    if (registerDto.phone && (await this.findByPhone(registerDto.phone))) {
+      throw new ConflictException('Số điện thoại đã tồn tại');
     }
 
     const hashedPassword = await this.hashPassword(registerDto.password);
@@ -363,6 +343,77 @@ export class UsersService {
     await this.linkPatientProfile(savedUser.id, savedUser.email);
 
     return savedUser;
+  }
+
+  async registerMedical(dto: MedicalRegisterDto): Promise<User> {
+    const email = dto.email.trim().toLowerCase();
+    const password = await this.hashPassword(dto.password);
+    try {
+      return await this.usersRepository.manager.transaction(async (manager) => {
+        const users = manager.getRepository(User);
+        if (await users.existsBy({ email })) {
+          throw new ConflictException('Email đã tồn tại');
+        }
+        if (dto.phone && (await users.existsBy({ phone: dto.phone }))) {
+          throw new ConflictException('Số điện thoại đã tồn tại');
+        }
+        if (
+          dto.doctor &&
+          (await manager
+            .getRepository(Doctor)
+            .existsBy({ licenseNumber: dto.doctor.licenseNumber }))
+        ) {
+          throw new ConflictException('Số chứng chỉ hành nghề đã tồn tại');
+        }
+        const user = await users.save(
+          users.create({
+            email,
+            password,
+            fullName: dto.fullName,
+            phone: dto.phone,
+            departmentId: dto.departmentId,
+            positionId: dto.positionId,
+            role: UserRole.STAFF,
+            isActive: true,
+          }),
+        );
+        const providers = manager.getRepository(UserProvider);
+        await providers.save(
+          providers.create({
+            userId: user.id,
+            provider: AuthProvider.LOCAL,
+            providerId: user.id,
+            providerEmail: email,
+          }),
+        );
+        if (dto.doctor) {
+          const doctors = manager.getRepository(Doctor);
+          await doctors.save(
+            doctors.create({
+              userId: user.id,
+              specialtyId: dto.doctor.specialtyId,
+              licenseNumber: dto.doctor.licenseNumber,
+              degree: dto.doctor.degree,
+              bio: dto.doctor.bio,
+              yearsOfExperience: dto.doctor.yearsOfExperience,
+            }),
+          );
+        }
+        return user;
+      });
+    } catch (error) {
+      const code = (error as { driverError?: { code?: string } }).driverError
+        ?.code;
+      if (code === '23505') {
+        throw new ConflictException(
+          'Email, số điện thoại hoặc chứng chỉ hành nghề đã tồn tại',
+        );
+      }
+      if (code === '23503') {
+        throw new BadRequestException('Vị trí hoặc chuyên khoa không tồn tại');
+      }
+      throw error;
+    }
   }
 
   private async linkPatientProfile(

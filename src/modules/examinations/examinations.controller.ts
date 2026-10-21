@@ -1,3 +1,7 @@
+import { Roles } from 'src/core/decorators/roles.decorator';
+import { UserRole } from 'src/core/enums/commom.enum';
+import { RolesGuard } from 'src/core/guards/roles.guard';
+import { JwtGuard } from 'src/core/guards/jwt.guard';
 import {
   Controller,
   Get,
@@ -7,6 +11,7 @@ import {
   Param,
   Delete,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import { ExaminationsService } from './examinations.service';
 import {
@@ -17,6 +22,8 @@ import {
 import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 
+@UseGuards(JwtGuard, RolesGuard)
+@Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.STAFF)
 @Controller('examinations')
 export class ExaminationsController {
   constructor(private readonly examinationsService: ExaminationsService) {}
@@ -60,6 +67,7 @@ export class ExaminationsController {
   }
 
   @Delete(':id')
+  @Roles(UserRole.SUPER_ADMIN)
   remove(@Param('id') id: string) {
     return this.examinationsService.remove(id);
   }

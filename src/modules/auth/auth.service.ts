@@ -11,16 +11,21 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Constants, Error } from 'src/constants/common.constants';
 import { RedisService } from 'src/core/cache/redis-cache.service';
-import { AuthProvider } from 'src/core/enums/commom.enum';
+import { AuthProvider, UserRole } from 'src/core/enums/commom.enum';
 import { LoggerService } from 'src/core/logger/logger.service';
-import { v4 as uuidv4 } from 'uuid';
+import { randomUUID } from 'node:crypto';
 import { User } from '../users/entities/user.entity';
 import { IUser } from '../users/interfaces/user.interface';
 import { UsersService } from '../users/users.service';
 import { RefreshTokenResponseDto } from './dto/jwt.dto';
 import { LoginResponseDto } from './dto/login.dto';
 import { RegisterDto } from './dto/social-login.dto';
+import { MedicalRegisterDto } from './dto/medical-register.dto';
+import type { AuthClientInfo } from './auth-client-info';
+
 import { SocialAuthService, SocialProfile } from './social-auth.service';
+
+export type AuthAudience = 'PATIENT' | 'MEDICAL';
 
 interface JwtPayload {
   sub: string;
@@ -44,7 +49,8 @@ export class AuthService {
   async login(
     identifier: string,
     password: string,
-    { ipAddress, deviceInfo, userAgent },
+    { ipAddress, deviceInfo, userAgent }: AuthClientInfo,
+    audience: AuthAudience = 'PATIENT',
   ): Promise<LoginResponseDto> {
     const loginIdentifier =
       typeof identifier === 'string' ? identifier.trim() : '';
@@ -113,11 +119,7 @@ export class AuthService {
         throw new ForbiddenException(Error.FORBIDDEN);
       }
 
-      return this.issueUserSession(
-        user,
-        ipAddress as string,
-        userAgent as string,
-      );
+      return this.issueUserSession(user, ipAddress, userAgent, audience);
     } catch (error: any) {
       if (
         error instanceof NotFoundException ||
@@ -158,6 +160,16 @@ export class AuthService {
 
     const user = await this.usersService.register(registerDto);
     return this.issueUserSession(user, ipAddress, userAgent);
+  }
+
+  async registerMedical(dto: MedicalRegisterDto) {
+    const user = await this.usersService.registerMedical(dto);
+    return {
+      id: user.id,
+      email: user.email,
+      fullName: user.fullName,
+      role: user.role,
+    };
   }
 
   async loginWithGoogle(
@@ -316,7 +328,21 @@ export class AuthService {
     user: User,
     ipAddress?: string,
     userAgent?: string,
+    audience: AuthAudience = 'PATIENT',
   ): Promise<LoginResponseDto> {
+    const medicalRoles = [
+      UserRole.ADMIN,
+      UserRole.SUPER_ADMIN,
+      UserRole.MANAGER,
+      UserRole.STAFF,
+    ];
+    const correctAudience =
+      audience === 'PATIENT'
+        ? user.role === UserRole.USER
+        : medicalRoles.includes(user.role);
+    if (!correctAudience) {
+      throw new ForbiddenException('Tài khoản không thuộc nhóm đăng nhập này');
+    }
     const sessionID = this.generateSessionID();
     const token = this.handleGenerateToken(user, sessionID);
     const refreshToken = this.handleGenerateRefreshToken(user, sessionID);
@@ -346,7 +372,7 @@ export class AuthService {
   }
 
   private generateSessionID(): string {
-    return uuidv4();
+    return randomUUID();
   }
 
   private async handleFailedLoginAttempt(

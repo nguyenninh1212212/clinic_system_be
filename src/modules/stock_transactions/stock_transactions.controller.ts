@@ -1,3 +1,6 @@
+import { Roles } from 'src/core/decorators/roles.decorator';
+import { UserRole } from 'src/core/enums/commom.enum';
+import { RolesGuard } from 'src/core/guards/roles.guard';
 import {
   Controller,
   Get,
@@ -18,6 +21,8 @@ import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 import { AuditLog } from 'src/core/decorators/audit-log.decorator';
 import { JwtGuard } from 'src/core/guards/jwt.guard';
 
+@UseGuards(JwtGuard, RolesGuard)
+@Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.STAFF)
 @Controller('stock-transactions')
 export class StockTransactionsController {
   constructor(
@@ -25,7 +30,6 @@ export class StockTransactionsController {
   ) {}
 
   @Post()
-  @UseGuards(JwtGuard)
   @AuditLog('stock_transactions')
   create(@Body() createStockTransactionDto: CreateStockTransactionDto) {
     return this.stockTransactionsService.create(createStockTransactionDto);
@@ -49,7 +53,7 @@ export class StockTransactionsController {
   }
 
   @Delete(':id')
-  @UseGuards(JwtGuard)
+  @Roles(UserRole.SUPER_ADMIN)
   @AuditLog('stock_transactions')
   remove(@Param('id') id: number) {
     return this.stockTransactionsService.remove(id);

@@ -1,3 +1,7 @@
+import { Roles } from 'src/core/decorators/roles.decorator';
+import { UserRole } from 'src/core/enums/commom.enum';
+import { RolesGuard } from 'src/core/guards/roles.guard';
+import { JwtGuard } from 'src/core/guards/jwt.guard';
 import {
   BadRequestException,
   Body,
@@ -10,6 +14,7 @@ import {
   Query,
   UploadedFile,
   UseInterceptors,
+  UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes } from '@nestjs/swagger';
@@ -17,6 +22,8 @@ import { MedicinesService } from './medicines.service';
 import { CreateMedicineDto, MedicineQueryDto } from './dto/create-medicine.dto';
 import { UpdateMedicineDto } from './dto/update-medicine.dto';
 import { File } from 'buffer';
+@UseGuards(JwtGuard, RolesGuard)
+@Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.STAFF)
 @Controller('medicines')
 export class MedicinesController {
   constructor(private readonly medicinesService: MedicinesService) {}
@@ -66,6 +73,7 @@ export class MedicinesController {
   }
 
   @Delete(':id')
+  @Roles(UserRole.SUPER_ADMIN)
   remove(@Param('id') id: string) {
     return this.medicinesService.remove(id);
   }

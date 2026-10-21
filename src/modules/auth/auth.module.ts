@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { MedicalAuthController } from './medical-auth.controller';
+import { PatientAuthController } from './patient-auth.controller';
 import { AuthService } from './auth.service';
 import { AuthController } from './auth.controller';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -23,7 +25,7 @@ import {
     }),
     LoggerModule,
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, PatientAuthController, MedicalAuthController],
   providers: [
     AuthService,
     JwtService,

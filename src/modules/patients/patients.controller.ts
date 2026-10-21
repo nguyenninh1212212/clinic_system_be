@@ -71,6 +71,7 @@ export class PatientsController {
   }
 
   @Get(':id')
+  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF, UserRole.MANAGER)
   @ApiParam({ name: 'id' })
   @ApiOperation({ summary: 'Chi tiết bệnh nhân' })
   async findOne(@Param('id', ParseUUIDPipe) id: string) {

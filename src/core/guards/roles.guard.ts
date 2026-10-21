@@ -3,13 +3,14 @@ import { Reflector } from '@nestjs/core';
 import { UserRole } from '../enums/commom.enum';
 import { Request } from 'express';
 import { JwtPayloadDto } from 'src/modules/auth/dto/jwt.dto';
+import { ROLES_KEY } from '../decorators/roles.decorator';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
   constructor(private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
-    const roles = this.reflector.getAllAndOverride<UserRole[]>('roles', [
+    const roles = this.reflector.getAllAndOverride<UserRole[]>(ROLES_KEY, [
       context.getHandler(),
       context.getClass(),
     ]);
@@ -18,8 +19,8 @@ export class RolesGuard implements CanActivate {
     }
     const request = context
       .switchToHttp()
-      .getRequest<Request & { user: JwtPayloadDto }>();
+      .getRequest<Omit<Request, 'user'> & { user?: JwtPayloadDto }>();
     const user = request.user;
-    return roles.includes(user.role);
+    return !!user && (roles as readonly string[]).includes(user.role);
   }
 }

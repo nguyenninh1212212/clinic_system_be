@@ -1,3 +1,7 @@
+import { Roles } from 'src/core/decorators/roles.decorator';
+import { UserRole } from 'src/core/enums/commom.enum';
+import { RolesGuard } from 'src/core/guards/roles.guard';
+import { JwtGuard } from 'src/core/guards/jwt.guard';
 import {
   BadRequestException,
   Body,
@@ -11,6 +15,7 @@ import {
   Res,
   UploadedFile,
   UseInterceptors,
+  UseGuards,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -23,6 +28,8 @@ import {
 import { UpdateInventoryDto } from './dto/update-inventory.dto';
 
 @ApiTags('Inventory')
+@UseGuards(JwtGuard, RolesGuard)
+@Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.STAFF)
 @Controller('inventory')
 export class InventoryController {
   constructor(private readonly inventoryService: InventoryService) {}
@@ -99,6 +106,7 @@ export class InventoryController {
   }
 
   @Delete(':id')
+  @Roles(UserRole.SUPER_ADMIN)
   remove(@Param('id') id: string) {
     return this.inventoryService.remove(id);
   }

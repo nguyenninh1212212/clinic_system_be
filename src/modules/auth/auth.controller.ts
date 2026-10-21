@@ -16,12 +16,10 @@ import {
   clearRefreshTokenCookie,
   setRefreshTokenCookie,
 } from 'src/core/utils/cookie.util';
-import { UAParser } from 'ua-parser-js';
+import { extractClientInfo } from './auth-client-info';
 import { AuthService } from './auth.service';
-import { LoginDto } from './dto/login.dto';
 import {
   LinkProviderDto,
-  RegisterDto,
   SetPasswordDto,
   UnlinkProviderDto,
 } from './dto/social-login.dto';
@@ -39,17 +37,6 @@ import { SocialProfile } from './social-auth.service';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  private extractClientInfo(req: Request) {
-    const ipAddress =
-      (req.headers['x-forwarded-for'] as string) ||
-      req.connection?.remoteAddress;
-    const userAgent = req.headers['user-agent'] as string;
-    const parser = new UAParser(userAgent);
-    const deviceInfo =
-      `${parser.getDevice().vendor || ''} ${parser.getDevice().model || ''} - ${parser.getOS().name || ''} ${parser.getOS().version || ''}`.trim();
-    return { ipAddress, userAgent, deviceInfo };
-  }
-
   @ApiOperation({ summary: 'Đăng xuất tài khoản' })
   @Post('logout')
   async logout(@RefreshToken() refreshToken: string, @Res() res: Response) {
@@ -57,44 +44,6 @@ export class AuthController {
     clearRefreshTokenCookie(res);
     return res.json({
       message: MessageConstants.LOGOUT_SUCCESS,
-    });
-  }
-
-  @ApiOperation({
-    summary: 'Đăng nhập bằng Email hoặc Số điện thoại & Mật khẩu',
-  })
-  @Post('login')
-  async login(
-    @Req() req: Request,
-    @Res() res: Response,
-    @Body() body: LoginDto,
-  ) {
-    const clientInfo = this.extractClientInfo(req);
-    const response = await this.authService.login(
-      body.identifier ?? '',
-      body.password,
-      clientInfo,
-    );
-    setRefreshTokenCookie(res, response.refreshToken);
-    return res.json({
-      accessToken: response.accessToken,
-      user: response.user,
-    });
-  }
-
-  @ApiOperation({ summary: 'Đăng ký tài khoản mới bằng Email & Mật khẩu' })
-  @Post('register')
-  async register(
-    @Req() req: Request,
-    @Res() res: Response,
-    @Body() body: RegisterDto,
-  ) {
-    const clientInfo = this.extractClientInfo(req);
-    const response = await this.authService.register(body, clientInfo);
-    setRefreshTokenCookie(res, response.refreshToken);
-    return res.json({
-      accessToken: response.accessToken,
-      user: response.user,
     });
   }
 
@@ -202,7 +151,7 @@ export class AuthController {
     this.assertOAuthState(req, res, provider);
     const response = await this.authService.loginWithSocialProfile(
       req.user,
-      this.extractClientInfo(req),
+      extractClientInfo(req),
     );
     setRefreshTokenCookie(res, response.refreshToken);
     const callbackUrl =
