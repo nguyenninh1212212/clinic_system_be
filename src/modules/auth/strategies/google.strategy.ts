@@ -6,12 +6,18 @@ import { AuthProvider } from 'src/core/enums/commom.enum';
 import { SocialProfile } from '../social-auth.service';
 
 @Injectable()
-export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
+export class GoogleStrategy extends PassportStrategy(
+  Strategy,
+  'patient-google',
+) {
   constructor(configService: ConfigService) {
     super({
-      clientID: configService.getOrThrow<string>('GOOGLE_CLIENT_ID'),
-      clientSecret: configService.getOrThrow<string>('GOOGLE_CLIENT_SECRET'),
-      callbackURL: configService.getOrThrow<string>('GOOGLE_CALLBACK_URL'),
+      clientID: configService.get<string>('GOOGLE_CLIENT_ID') || 'disabled',
+      clientSecret:
+        configService.get<string>('GOOGLE_CLIENT_SECRET') || 'disabled',
+      callbackURL:
+        configService.get<string>('GOOGLE_CALLBACK_URL') ||
+        'http://localhost:8000/api/v1/auth/patient/google/callback',
     });
   }
 
@@ -26,6 +32,9 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     return {
       provider: AuthProvider.GOOGLE,
       providerId: profile.id,
+      emailVerified:
+        profile.emails?.some((item) => item.verified === true) ||
+        (profile._json as { email_verified?: boolean }).email_verified === true,
       email: email?.toLowerCase(),
       fullName: profile.displayName || email || profile.id,
       avatar: profile.photos?.[0]?.value,

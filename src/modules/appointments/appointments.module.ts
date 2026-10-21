@@ -1,3 +1,4 @@
+import { UserPatientAccessModule } from '../user_patient_access/user-patient-access.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtService } from '@nestjs/jwt';
@@ -11,6 +12,7 @@ import { AppointmentsModule as AppointmentsModuleGateway } from 'src/gateway/app
 
 @Module({
   imports: [
+    UserPatientAccessModule,
     TypeOrmModule.forFeature([Appointment, DoctorShift]),
     ExaminationsModule,
     AppointmentsModuleGateway,

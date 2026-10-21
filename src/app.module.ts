@@ -1,3 +1,4 @@
+import { IdentityModule } from './core/identity/identity.module';
 import { Logger, Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
@@ -9,6 +10,7 @@ import { DataSource } from 'typeorm';
 import { RequestContextModule } from 'nestjs-request-context';
 
 import { RedisModule } from './core/cache/redis-cache.module';
+import { PatientAccountsModule } from './modules/patient_accounts/patient-accounts.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { PositionsModule } from './modules/positions/positions.module';
@@ -46,6 +48,7 @@ const logger = new Logger('Database');
     }),
     RequestContextModule,
     RedisModule,
+    IdentityModule,
     PaymentsModule,
     PharmacyModule,
     CommerceWorkflowModule,
@@ -53,6 +56,7 @@ const logger = new Logger('Database');
     // Auth & Core
     UsersModule,
     AuthModule,
+    PatientAccountsModule,
     PositionsModule,
     PermissionModule,
     NotificationsModule,
@@ -87,7 +91,7 @@ const logger = new Logger('Database');
         autoLoadEntities: true,
         timezone: 'Z',
 
-        synchronize: true,
+        synchronize: false,
 
         ssl:
           configService.get<string>('DB_SSL') === 'true'

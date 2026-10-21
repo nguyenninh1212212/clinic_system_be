@@ -4,170 +4,119 @@ import {
   Delete,
   Get,
   HttpCode,
-  HttpStatus,
   Param,
   ParseUUIDPipe,
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
+  UsePipes,
+  ValidationPipe,
 } from '@nestjs/common';
-import { Ctx, EventPattern, Payload, RmqContext } from '@nestjs/microservices';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import {
-  ApiBearerAuth,
-  ApiOperation,
-  ApiParam,
-  ApiTags,
-} from '@nestjs/swagger';
-import { ApiResponse as AppResponse } from 'src/core/base/api-response';
-import { CurrentUser } from 'src/core/decorators/current-user.decorator';
-import { Roles } from 'src/core/decorators/roles.decorator';
-import { UserRole } from 'src/core/enums/commom.enum';
-import { JwtGuard } from 'src/core/guards/jwt.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
-import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
+  AnyAccountJwtGuard,
+  PatientJwtGuard,
+  JwtGuard,
+} from 'src/core/guards/jwt.guard';
+import { ApiResponse } from 'src/core/base/api-response';
 import {
+  ConfirmIdentityLinkDto,
+  RequestIdentityLinkDto,
   GrantAccessDto,
+  IssueProfileVerificationDto,
   MyPatientsQueryDto,
+  RedeemProfileVerificationDto,
   UpdateAccessDto,
 } from './dto/user-patient-access.dto';
+import { PatientIdentityLinkService } from './patient-identity-link.service';
 import { UserPatientAccessService } from './user-patient-access.service';
-import type { Channel, ConsumeMessage } from 'amqplib';
-@ApiTags('User Patient Access')
+
+@ApiTags('Patient Profile Access')
 @ApiBearerAuth()
-@UseGuards(JwtGuard, RolesGuard)
-@Controller('user-patient-access')
+@Controller(['patient-profile-access', 'user-patient-access'])
+@UsePipes(
+  new ValidationPipe({
+    transform: true,
+    whitelist: true,
+    forbidNonWhitelisted: true,
+  }),
+)
 export class UserPatientAccessController {
-  constructor(private readonly accessService: UserPatientAccessService) {}
-
+  constructor(private readonly access: UserPatientAccessService, private readonly identityLink: PatientIdentityLinkService) {}
   @Get('my-patients')
-  @Roles(
-    UserRole.USER,
-    UserRole.ADMIN,
-    UserRole.SUPER_ADMIN,
-    UserRole.STAFF,
-    UserRole.MANAGER,
-  )
-  @ApiOperation({ summary: 'Danh sách hồ sơ bệnh nhân tôi đang quản lý' })
-  async getMyPatients(
-    @CurrentUser('id') userId: string,
-    @Query() query: MyPatientsQueryDto,
-  ) {
-    const data = await this.accessService.findMyPatients(userId, query);
-    return AppResponse.ok(data, 'Lấy danh sách hồ sơ quản lý thành công');
-  }
-
-  @Get('patient/:patientId/accessors')
-  @Roles(
-    UserRole.USER,
-    UserRole.ADMIN,
-    UserRole.SUPER_ADMIN,
-    UserRole.STAFF,
-    UserRole.MANAGER,
-  )
-  @ApiParam({ name: 'patientId' })
-  @ApiOperation({
-    summary: 'Danh sách người có quyền truy cập hồ sơ bệnh nhân',
-  })
-  async getAccessorsOfPatient(
-    @Param('patientId', ParseUUIDPipe) patientId: string,
-    @Query() query: MyPatientsQueryDto,
-  ) {
-    const data = await this.accessService.findAccessorsOfPatient(
-      patientId,
-      query,
+  @UseGuards(PatientJwtGuard)
+  async mine(@Req() req: Request, @Query() query: MyPatientsQueryDto) {
+    return ApiResponse.ok(
+      await this.access.findMyPatients(req.user!.id, query),
     );
-    return AppResponse.ok(data);
   }
-
   @Get('check/:patientId')
-  @Roles(
-    UserRole.USER,
-    UserRole.ADMIN,
-    UserRole.SUPER_ADMIN,
-    UserRole.STAFF,
-    UserRole.MANAGER,
-  )
-  @ApiParam({ name: 'patientId' })
-  @ApiOperation({
-    summary: 'Kiểm tra quyền truy cập của tôi với hồ sơ bệnh nhân',
-  })
-  async checkMyAccess(
-    @CurrentUser('id') userId: string,
-    @Param('patientId', ParseUUIDPipe) patientId: string,
+  @UseGuards(PatientJwtGuard)
+  async check(
+    @Req() req: Request,
+    @Param('patientId', ParseUUIDPipe) id: string,
   ) {
-    const access = await this.accessService.checkAccess(userId, patientId);
-    return AppResponse.ok(access ?? null);
+    return ApiResponse.ok(await this.access.checkAccess(req.user!.id, id));
   }
-
+  @Get('patient/:patientId/accessors')
+  @UseGuards(AnyAccountJwtGuard)
+  async accessors(
+    @Req() req: Request,
+    @Param('patientId', ParseUUIDPipe) id: string,
+  ) {
+    return ApiResponse.ok(
+      await this.access.findAccessorsOfPatient(id, req.user!),
+    );
+  }
   @Post('grant')
-  @Roles(
-    UserRole.USER,
-    UserRole.ADMIN,
-    UserRole.SUPER_ADMIN,
-    UserRole.STAFF,
-    UserRole.MANAGER,
-  )
-  @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Cấp quyền truy cập hồ sơ bệnh nhân cho User khác' })
-  async grantAccess(
-    @Body() dto: GrantAccessDto,
-    @CurrentUser('id') userId: string,
-    @CurrentUser('role') role: UserRole,
-  ) {
-    const data = await this.accessService.grantAccess(dto, userId, role);
-    return AppResponse.created(data, 'Cấp quyền truy cập thành công');
+  @UseGuards(AnyAccountJwtGuard)
+  async grant(@Req() req: Request, @Body() dto: GrantAccessDto) {
+    return ApiResponse.created(await this.access.grantAccess(dto, req.user!));
   }
-
   @Patch(':id')
-  @Roles(UserRole.USER, UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF)
-  @ApiParam({ name: 'id' })
-  @ApiOperation({
-    summary: 'Cập nhật quyền truy cập (nâng/hạ cấp hoặc thu hồi)',
-  })
-  async updateAccess(
+  @UseGuards(AnyAccountJwtGuard)
+  async update(
+    @Req() req: Request,
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateAccessDto,
-    @CurrentUser('id') userId: string,
-    @CurrentUser('role') role: UserRole,
   ) {
-    const data = await this.accessService.updateAccess(id, dto, userId, role);
-    return AppResponse.ok(data, 'Cập nhật quyền truy cập thành công');
+    return ApiResponse.ok(await this.access.updateAccess(id, dto, req.user!));
   }
-
   @Delete(':id/revoke')
-  @Roles(UserRole.USER, UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.STAFF)
-  @ApiParam({ name: 'id' })
-  @ApiOperation({ summary: 'Thu hồi quyền truy cập hồ sơ bệnh nhân' })
-  async revokeAccess(
-    @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser('id') userId: string,
-    @CurrentUser('role') role: UserRole,
-  ) {
-    await this.accessService.revokeAccess(id, userId, role);
-    return AppResponse.message('Thu hồi quyền truy cập thành công');
+  @UseGuards(AnyAccountJwtGuard)
+  async revoke(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
+    await this.access.revokeAccess(id, req.user!);
+    return ApiResponse.message('Đã thu hồi quyền');
   }
-
-  @EventPattern(RABBITMQ_PATTERNS.ACCOUNT.LINK_ACCOUNT)
-  async handlePostAttendance(
-    @Payload()
-    payload: {
-      patientId: string;
-      userId: string;
-    },
-    @Ctx() context: RmqContext,
+  @Post('patient/:patientId/verifications')
+  @UseGuards(JwtGuard)
+  issue(
+    @Req() req: Request,
+    @Param('patientId', ParseUUIDPipe) id: string,
+    @Body() dto: IssueProfileVerificationDto,
   ) {
-    const channel = context.getChannelRef() as Channel;
-    const message = context.getMessage() as ConsumeMessage;
-    try {
-      await this.accessService.createSelfAccessAfterLink(
-        payload.patientId,
-        payload.userId,
-      );
-      channel.ack(message);
-    } catch (e) {
-      channel.nack(message, false, true);
-      throw e;
-    }
+    return this.access.issueVerification(id, dto, req.user!);
+  }
+  @Post('identity/request-otp')
+  @HttpCode(202)
+  @UseGuards(PatientJwtGuard)
+  async requestIdentityOtp(@Req() req: Request, @Body() dto: RequestIdentityLinkDto) {
+    return ApiResponse.ok(await this.identityLink.request(dto.identityNumber, req.user!, req.ip), 'Đã tiếp nhận yêu cầu xác minh', 202);
+  }
+  @Post('identity/confirm')
+  @HttpCode(200)
+  @UseGuards(PatientJwtGuard)
+  async confirmIdentity(@Req() req: Request, @Body() dto: ConfirmIdentityLinkDto) {
+    return ApiResponse.ok(await this.identityLink.confirm(dto.challengeId, dto.otp, req.user!, req.ip));
+  }
+  @Post('redeem')
+  @UseGuards(PatientJwtGuard)
+  async redeem(@Req() req: Request, @Body() dto: RedeemProfileVerificationDto) {
+    return ApiResponse.ok(
+      await this.access.redeemVerification(dto.verificationToken, req.user!),
+    );
   }
 }

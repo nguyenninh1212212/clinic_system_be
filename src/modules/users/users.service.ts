@@ -5,8 +5,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import * as bcrypt from 'bcrypt';
-import { RedisService } from 'src/core/cache/redis-cache.service';
+import { PasswordService } from 'src/core/identity/password.service';
+import { SessionService } from 'src/core/identity/session.service';
+import { AccountType, STAFF_ROLES } from 'src/core/identity/account-type';
 import { AuthProvider, UserRole } from 'src/core/enums/commom.enum';
 import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
 import { Permission } from '../permissions/entities/permission.entity';
@@ -23,15 +24,8 @@ import {
   IUserPaginationFilter,
   IUserPaginationResult,
 } from './interfaces/user.interface';
-import { RegisterDto } from '../auth/dto/social-login.dto';
 import { MedicalRegisterDto } from '../auth/dto/medical-register.dto';
 import { Doctor } from '../doctors/entities/doctor.entity';
-import { SocialProfile } from '../auth/social-auth.service';
-import { Patient } from '../patients/entities/patient.entity';
-import { PatientsService } from '../patients/patients.service';
-import { UserPatientAccessService } from '../user_patient_access/user-patient-access.service';
-import { RabbitMQService } from 'src/core/rabbitmq/rabbitmq.service';
-import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
 
 @Injectable()
 export class UsersService {
@@ -42,12 +36,8 @@ export class UsersService {
     private readonly userProviderRepository: Repository<UserProvider>,
     @InjectRepository(Permission)
     private readonly permissionRepository: Repository<Permission>,
-    @InjectRepository(Patient)
-    private readonly patientRepository: Repository<Patient>,
-    private readonly rabbitMQService: RabbitMQService,
-    private readonly redisService: RedisService,
-    private readonly patientsService: PatientsService,
-    private readonly userPatientAccessService: UserPatientAccessService,
+    private readonly sessions: SessionService,
+    private readonly passwords: PasswordService,
     // private readonly storageService: StorageService,
   ) {}
 
@@ -59,6 +49,10 @@ export class UsersService {
       .getOne();
   }
 
+  async findByUsername(username: string) {
+    return this.usersRepository.createQueryBuilder('user').addSelect('user.password').where('user.username = :username', { username }).getOne();
+  }
+
   async findByPhone(phone: string) {
     return this.usersRepository
       .createQueryBuilder('user')
@@ -68,6 +62,8 @@ export class UsersService {
   }
 
   async create(user: CreateUserDto): Promise<IUser> {
+    if (!STAFF_ROLES.some(role => role === user.role)) throw new BadRequestException('users chỉ dành cho tài khoản nhân sự');
+    user.email = user.email.trim().toLowerCase();
     const existingUser = await this.findByEmail(user.email);
     if (existingUser) {
       throw new BadRequestException('Email đã tồn tại');
@@ -99,23 +95,18 @@ export class UsersService {
   }
 
   async update(id: string, user: UpdateUserDto): Promise<IUser> {
+    if (!STAFF_ROLES.some(role => role === user.role)) throw new BadRequestException('Role nhân sự không hợp lệ');
     const existingUser = await this.findById(id);
     if (!existingUser) {
       throw new BadRequestException('Không tìm thấy người dùng');
     }
-    if (user.isActive === false) {
-      await this.redisService.set(
-        `user_active:${existingUser.id}`,
-        user.isActive.toString(),
-      );
-    }
-
     await this.usersRepository.update(id, {
       ...user,
       departmentId: user.departmentId,
       positionId: user.positionId,
     });
 
+    await this.sessions.revoke(AccountType.STAFF, id);
     const userData = await this.findById(id);
     if (!userData) {
       throw new BadRequestException('Không tìm thấy người dùng');
@@ -141,7 +132,7 @@ export class UsersService {
   }
 
   async updatePassword(userId: string, hashedPassword: string): Promise<void> {
-    await this.usersRepository.update(userId, { password: hashedPassword });
+    await this.usersRepository.update(userId, { password: hashedPassword, authVersion: () => '"auth_version" + 1' });
   }
 
   async findById(id: string): Promise<IUser | null> {
@@ -261,8 +252,9 @@ export class UsersService {
   }
 
   async changePassword(id: string, password: string) {
-    const hashedPassword = await bcrypt.hash(password, 10);
-    await this.usersRepository.update(id, { password: hashedPassword });
+    const hashedPassword = await this.passwords.hash(password);
+    await this.usersRepository.update(id, { password: hashedPassword, authVersion: () => '"auth_version" + 1' });
+    await this.sessions.revoke(AccountType.STAFF, id);
     return true;
   }
 
@@ -274,15 +266,16 @@ export class UsersService {
     if (!user) {
       throw new BadRequestException('User not found');
     }
-    const isPasswordValid = await bcrypt.compare(
+    const isPasswordValid = await this.passwords.compare(
       changePasswordDto.oldPassword,
       user.password!,
     );
     if (!isPasswordValid) {
       throw new BadRequestException('Old password is incorrect');
     }
-    const hashedPassword = await bcrypt.hash(changePasswordDto.password, 10);
-    await this.usersRepository.update(id, { password: hashedPassword });
+    const hashedPassword = await this.passwords.hash(changePasswordDto.password);
+    await this.usersRepository.update(id, { password: hashedPassword, authVersion: () => '"auth_version" + 1' });
+    await this.sessions.revoke(AccountType.STAFF, id);
     return true;
   }
 
@@ -295,8 +288,7 @@ export class UsersService {
   // }
 
   private async hashPassword(password: string): Promise<string> {
-    const salt = await bcrypt.genSalt();
-    return bcrypt.hash(password, salt);
+    return this.passwords.hash(password);
   }
 
   private async findByIdWithPassword(id: string): Promise<User | null> {
@@ -305,44 +297,6 @@ export class UsersService {
       .addSelect('user.password')
       .where('user.id = :id', { id })
       .getOne();
-  }
-
-  async register(registerDto: RegisterDto): Promise<User> {
-    const email = registerDto.email.trim().toLowerCase();
-    const existingUser = await this.findByEmail(email);
-
-    if (existingUser) {
-      throw new ConflictException(
-        'Email đã tồn tại. Vui lòng đăng nhập hoặc khôi phục mật khẩu.',
-      );
-    }
-    if (registerDto.phone && (await this.findByPhone(registerDto.phone))) {
-      throw new ConflictException('Số điện thoại đã tồn tại');
-    }
-
-    const hashedPassword = await this.hashPassword(registerDto.password);
-    const newUser = this.usersRepository.create({
-      email,
-      password: hashedPassword,
-      fullName: registerDto.fullName,
-      phone: registerDto.phone,
-      role: UserRole.USER,
-      isActive: true,
-    });
-    const savedUser = await this.usersRepository.save(newUser);
-
-    await this.userProviderRepository.save(
-      this.userProviderRepository.create({
-        userId: savedUser.id,
-        provider: AuthProvider.LOCAL,
-        providerId: savedUser.id,
-        providerEmail: savedUser.email,
-      }),
-    );
-
-    await this.linkPatientProfile(savedUser.id, savedUser.email);
-
-    return savedUser;
   }
 
   async registerMedical(dto: MedicalRegisterDto): Promise<User> {
@@ -368,6 +322,7 @@ export class UsersService {
         const user = await users.save(
           users.create({
             email,
+            username: dto.username?.trim().toLowerCase(),
             password,
             fullName: dto.fullName,
             phone: dto.phone,
@@ -416,231 +371,4 @@ export class UsersService {
     }
   }
 
-  private async linkPatientProfile(
-    userId: string,
-    email: string,
-    phone?: string,
-    dateOfBirth?: Date,
-    insuranceCode?: string,
-  ): Promise<void> {
-    const patient = await this.patientsService.findMatchingPatientForUser(
-      email,
-      phone,
-      dateOfBirth,
-      insuranceCode,
-    );
-
-    if (patient && !patient.userId) {
-      this.rabbitMQService.emit(
-        RABBITMQ_PATTERNS.ACCOUNT.LINK_ACCOUNT_PATIENT,
-        {
-          patientId: patient.id,
-          userId: userId,
-        },
-      );
-      this.rabbitMQService.emit(RABBITMQ_PATTERNS.ACCOUNT.LINK_ACCOUNT, {
-        patientId: patient.id,
-        userId: userId,
-      });
-    }
-  }
-
-  async findOrCreateSocialUser(profile: SocialProfile): Promise<User> {
-    const existingProvider = await this.userProviderRepository.findOne({
-      where: { provider: profile.provider, providerId: profile.providerId },
-      relations: { user: true },
-    });
-
-    if (existingProvider) {
-      if (!existingProvider.user) {
-        throw new NotFoundException('Không tìm thấy người dùng đã liên kết');
-      }
-      return existingProvider.user;
-    }
-
-    // 2. If provider link doesn't exist, we MUST have an email to resolve/link identity
-    if (!profile.email) {
-      throw new BadRequestException(
-        `Tài khoản ${profile.provider} không cung cấp địa chỉ email. Vui lòng cấp quyền email hoặc liên kết tài khoản sau khi đăng nhập.`,
-      );
-    }
-
-    const email = profile.email.toLowerCase();
-    const user = await this.findByEmail(email);
-
-    if (user) {
-      const newProvider = this.userProviderRepository.create({
-        userId: user.id,
-        provider: profile.provider,
-        providerId: profile.providerId,
-        providerEmail: email,
-        metadata: profile.raw as Record<string, unknown>,
-      });
-      await this.userProviderRepository.save(newProvider);
-
-      // Optionally backfill missing avatar or fullName
-      let shouldUpdate = false;
-      if (!user.avatar && profile.avatar) {
-        user.avatar = profile.avatar;
-        shouldUpdate = true;
-      }
-      if (!user.fullName && profile.fullName) {
-        user.fullName = profile.fullName;
-        shouldUpdate = true;
-      }
-      if (shouldUpdate) {
-        await this.usersRepository.save(user);
-      }
-
-      return user;
-    }
-
-    // 3. User does not exist at all -> Register new user with this 3rd-party provider
-    const newUser = this.usersRepository.create({
-      email,
-      fullName: profile.fullName || email,
-      avatar: profile.avatar,
-      role: UserRole.USER,
-      isActive: true,
-    });
-    const savedUser = await this.usersRepository.save(newUser);
-
-    const newProvider = this.userProviderRepository.create({
-      userId: savedUser.id,
-      provider: profile.provider,
-      providerId: profile.providerId,
-      providerEmail: email,
-      metadata: profile.raw as Record<string, unknown>,
-    });
-    await this.userProviderRepository.save(newProvider);
-
-    return savedUser;
-  }
-
-  /**
-   * Link an additional social provider to an authenticated user
-   */
-  async linkSocialProvider(
-    userId: string,
-    profile: SocialProfile,
-  ): Promise<UserProvider> {
-    const existingLink = await this.userProviderRepository.findOne({
-      where: { provider: profile.provider, providerId: profile.providerId },
-    });
-
-    if (existingLink) {
-      if (existingLink.userId === userId) {
-        throw new BadRequestException(
-          `Tài khoản ${profile.provider} này đã được liên kết với bạn.`,
-        );
-      }
-      throw new BadRequestException(
-        `Tài khoản ${profile.provider} này đã được liên kết với một người dùng khác.`,
-      );
-    }
-
-    const user = await this.usersRepository.findOne({ where: { id: userId } });
-    if (!user) {
-      throw new NotFoundException('Không tìm thấy người dùng');
-    }
-
-    const newProvider = this.userProviderRepository.create({
-      userId,
-      provider: profile.provider,
-      providerId: profile.providerId,
-      providerEmail: profile.email || user.email,
-      metadata: profile.raw as Record<string, unknown>,
-    });
-    return this.userProviderRepository.save(newProvider);
-  }
-
-  /**
-   * Unlink a social provider from an authenticated user
-   */
-  async unlinkSocialProvider(
-    userId: string,
-    provider: AuthProvider,
-  ): Promise<boolean> {
-    const user = await this.findByIdWithPassword(userId);
-    if (!user) {
-      throw new NotFoundException('Không tìm thấy người dùng');
-    }
-
-    const linkedProviders = await this.userProviderRepository.find({
-      where: { userId },
-    });
-
-    const targetProvider = linkedProviders.find((p) => p.provider === provider);
-    if (!targetProvider) {
-      throw new BadRequestException(
-        `Tài khoản chưa được liên kết với ${provider}`,
-      );
-    }
-
-    // Guard: User must have at least one valid authentication method left
-    const hasPassword = Boolean(user.password);
-    const otherProviders = linkedProviders.filter(
-      (p) => p.provider !== provider,
-    );
-
-    if (!hasPassword && otherProviders.length === 0) {
-      throw new BadRequestException(
-        'Không thể hủy liên kết phương thức đăng nhập duy nhất. Vui lòng thiết lập mật khẩu hoặc liên kết phương thức khác trước.',
-      );
-    }
-
-    await this.userProviderRepository.remove(targetProvider);
-    return true;
-  }
-
-  /**
-   * Get all linked auth providers for a user
-   */
-  async getUserProviders(userId: string): Promise<string[]> {
-    const user = await this.findByIdWithPassword(userId);
-    if (!user) {
-      throw new NotFoundException('Không tìm thấy người dùng');
-    }
-
-    const providers = await this.userProviderRepository.find({
-      where: { userId },
-    });
-
-    const providerList = providers.map((p) => p.provider as string);
-    if (user.password && !providerList.includes(AuthProvider.LOCAL)) {
-      providerList.push(AuthProvider.LOCAL);
-    }
-
-    return providerList;
-  }
-
-  /**
-   * Set password for user who doesn't have a password yet (e.g. social signup)
-   */
-  async setPasswordForSocialUser(
-    userId: string,
-    newPassword: string,
-  ): Promise<boolean> {
-    const user = await this.usersRepository.findOne({ where: { id: userId } });
-    if (!user) {
-      throw new NotFoundException('Không tìm thấy người dùng');
-    }
-    const hashedPassword = await this.hashPassword(newPassword);
-    await this.usersRepository.update(userId, { password: hashedPassword });
-
-    const hasLocal = await this.userProviderRepository.findOne({
-      where: { userId, provider: AuthProvider.LOCAL },
-    });
-    if (!hasLocal) {
-      await this.userProviderRepository.save(
-        this.userProviderRepository.create({
-          userId,
-          provider: AuthProvider.LOCAL,
-          providerId: userId,
-          providerEmail: user.email,
-        }),
-      );
-    }
-    return true;
-  }
 }

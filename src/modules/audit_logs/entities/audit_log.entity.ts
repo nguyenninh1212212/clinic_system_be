@@ -3,7 +3,7 @@ import {
   Column,
   Entity,
   JoinColumn,
-  OneToOne,
+  ManyToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
@@ -27,6 +27,13 @@ export class AuditLog {
   @Column({ name: 'user_id', nullable: true })
   userId: string;
 
+  @Column({ name: 'patient_account_id', type: 'uuid', nullable: true })
+  patientAccountId: string | null;
+
+  @ManyToOne('PatientAccount', { nullable: true, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'patient_account_id' })
+  account: import('../../patient_accounts/entities/patient-account.entity').PatientAccount;
+
   @Column({ name: 'entity_name' })
   entityName: string;
 
@@ -45,7 +52,7 @@ export class AuditLog {
   @Column({ nullable: true, type: 'text' })
   userAgent: string;
 
-  @OneToOne(() => User, { eager: false })
+  @ManyToOne(() => User, { eager: false, nullable: true, onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'user_id' })
   user: User;
 }

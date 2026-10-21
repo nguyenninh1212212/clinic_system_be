@@ -15,6 +15,17 @@ export class RedisService implements OnModuleDestroy {
     this.logger.log('Redis disconnected');
   }
 
+  // Authentication must fail closed on Redis failures; cache helpers below remain best effort.
+  getStrict(key: string): Promise<string | null> { return this.client.get(key); }
+  async setStrict(key: string, value: string, ttl: number): Promise<void> { await this.client.set(key, value, { EX: ttl }); }
+  async delStrict(key: string): Promise<void> { await this.client.del(key); }
+  async deleteSessionIfMatches(key: string, sessionId: string): Promise<void> {
+    await this.client.eval("local v=redis.call('GET',KEYS[1]); if v and cjson.decode(v).sessionId==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0", { keys: [key], arguments: [sessionId] });
+  }
+  async incrementWithExpiry(key: string, ttl: number): Promise<number> {
+    return Number(await this.client.eval("local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end return n", { keys: [key], arguments: [String(ttl)] }));
+  }
+
   async get(key: string): Promise<string | null> {
     try {
       return await this.client.get(key);

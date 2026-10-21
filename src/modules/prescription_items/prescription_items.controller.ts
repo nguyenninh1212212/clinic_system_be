@@ -11,7 +11,7 @@ import {
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
-import { JwtGuard } from 'src/core/guards/jwt.guard';
+import { AnyAccountJwtGuard, JwtGuard } from 'src/core/guards/jwt.guard';
 import { ClinicalAccessGuard } from '../../core/guards/clinical-access.guard';
 import { PrescriptionItemsService } from './prescription_items.service';
 import {
@@ -20,7 +20,7 @@ import {
 } from './dto/create-prescription_item.dto';
 
 @Controller('prescription-items')
-@UseGuards(JwtGuard, ClinicalAccessGuard)
+@UseGuards(AnyAccountJwtGuard, ClinicalAccessGuard)
 @UsePipes(
   new ValidationPipe({
     transform: true,

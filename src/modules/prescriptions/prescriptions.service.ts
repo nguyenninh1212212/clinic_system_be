@@ -1,3 +1,4 @@
+import { AccountType } from 'src/core/identity/account-type';
 import { Doctor } from '../doctors/entities/doctor.entity';
 import { Examination } from '../examinations/entities/examination.entity';
 import { Invoice } from '../invoices/entities/invoice.entity';
@@ -42,7 +43,7 @@ export class PrescriptionsService {
     private readonly access: CommerceAccessService,
   ) {}
 
-  async findAll(query: QueryPrescriptionDto, actor?: CommerceActor) {
+  async findAll(query: QueryPrescriptionDto, actor: CommerceActor) {
     const {
       limit,
       page,
@@ -81,7 +82,11 @@ export class PrescriptionsService {
           }
         : {}),
     };
-    if (actor && !(await this.access.allowed(actor, 'PRESCRIPTION', 'READ'))) {
+    if (actor.accountType === AccountType.PATIENT) {
+      if (!patientId) throw new BadRequestException('Cần patientId');
+      await this.access.patient(actor, patientId);
+    }
+    if (actor.accountType === AccountType.STAFF && !(await this.access.allowed(actor, 'PRESCRIPTION', 'READ'))) {
       const doctor = await this.prescriptionRepo.manager
         .getRepository(Doctor)
         .findOne({ where: { userId: actor.id }, select: { id: true } });

@@ -1,19 +1,25 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { CacheHelper } from 'src/core/cache/cache.helper';
-import { FindOptionsWhere, ILike, IsNull, Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, Not, IsNull, Repository } from 'typeorm';
 import {
   CreatePatientDto,
   PatientQueryDto,
   UpdatePatientDto,
 } from './dto/create-patient.dto';
 import { Patient } from './entities/patient.entity';
+import { PatientProfileRequest } from './entities/patient-profile-request.entity';
+import { secretDigest } from 'src/core/identity/session.service';
+import { AccountActor } from 'src/core/identity/account-type';
+import { PatientRelationship } from 'src/core/enums/commom.enum';
+import { UserPatientAccessService } from '../user_patient_access/user-patient-access.service';
 
-const NS = 'patients';
+const NS = 'patients:v2';
 
 @Injectable()
 export class PatientsService {
@@ -21,6 +27,7 @@ export class PatientsService {
     @InjectRepository(Patient)
     private readonly patientRepo: Repository<Patient>,
     private readonly cache: CacheHelper,
+    private readonly access: UserPatientAccessService,
   ) {}
 
   async findAll(query: PatientQueryDto) {
@@ -118,7 +125,7 @@ export class PatientsService {
             identityNumber: true,
             insuranceCode: true,
             email: true,
-            userId: true,
+            patientAccountId: true,
             isActive: true,
             createdAt: true,
             updatedAt: true,
@@ -132,9 +139,9 @@ export class PatientsService {
     );
   }
 
-  async findMe(userId: string): Promise<Patient | null> {
+  async findMe(patientAccountId: string): Promise<Patient | null> {
     return this.patientRepo.findOne({
-      where: { userId },
+      where: { patientAccountId, isActive: true, ownershipVerifiedAt: Not(IsNull()) },
       select: {
         id: true,
         patientCode: true,
@@ -147,7 +154,7 @@ export class PatientsService {
         identityNumber: true,
         insuranceCode: true,
         email: true,
-        userId: true,
+        patientAccountId: true,
       },
     });
   }
@@ -162,16 +169,29 @@ export class PatientsService {
     return this.findById(saved.id);
   }
 
-  async createMySelft(dto: CreatePatientDto, userId: string) {
-    console.log('🚀 ~ PatientsService ~ create ~ userId:', userId);
-    if (!userId) throw new BadRequestException('Khong thay userId');
-    await this.assertNoDuplicate(dto);
-    const patientCode = await this.generatePatientCode();
-    const saved = await this.patientRepo.save(
-      this.patientRepo.create({ ...dto, patientCode, userId }),
-    );
-    await this.cache.invalidateNamespace(NS);
-    return this.findById(saved.id);
+  async requestProfile(dto: CreatePatientDto, patientAccountId: string, relationship = PatientRelationship.SELF) {
+    if (relationship === PatientRelationship.SELF && await this.patientRepo.existsBy({ patientAccountId })) throw new ConflictException('Tài khoản đã có hồ sơ chính chủ');
+    const repository = this.patientRepo.manager.getRepository(PatientProfileRequest);
+    const requestKey = secretDigest(JSON.stringify({ relationship, data: Object.fromEntries(Object.entries(dto).sort(([a],[b]) => a.localeCompare(b))) }));
+    const pending = await repository.findOneBy({ patientAccountId, requestKey, status: 'PENDING_APPROVAL' });
+    if (pending) return pending;
+    await repository.createQueryBuilder().insert().values({ patientAccountId, requestKey, relationship, profileData: dto }).orIgnore().execute();
+    return repository.findOneByOrFail({ patientAccountId, requestKey, status: 'PENDING_APPROVAL' });
+  }
+
+  profileRequests(patientAccountId?: string) {
+    return this.patientRepo.manager.getRepository(PatientProfileRequest).find({ where: patientAccountId ? { patientAccountId } : { status: 'PENDING_APPROVAL' }, order: { createdAt: 'DESC' }, take: 100 });
+  }
+
+  async verifyProfileRequest(id: string, patientId: string, reference: string, actor: AccountActor) {
+    return this.patientRepo.manager.transaction(async manager => {
+      const repository = manager.getRepository(PatientProfileRequest);
+      const request = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!request || request.status !== 'PENDING_APPROVAL') throw new ConflictException('Yêu cầu không còn chờ xác minh');
+      const verification = await this.access.issueVerification(patientId, { patientAccountId: request.patientAccountId, relationship: request.relationship, verificationReference: reference }, actor, manager);
+      await repository.update(id, { status: 'VERIFIED', patientId, reviewedByStaffId: actor.id });
+      return verification;
+    });
   }
 
   async update(id: string, dto: UpdatePatientDto) {
@@ -186,8 +206,8 @@ export class PatientsService {
     return this.findById(id);
   }
 
-  async updateMySelf(userId: string, dto: UpdatePatientDto) {
-    const existing = await this.patientRepo.findOne({ where: { userId } });
+  async updateMySelf(patientAccountId: string, dto: UpdatePatientDto) {
+    const existing = await this.patientRepo.findOne({ where: { patientAccountId } });
     if (!existing) throw new NotFoundException(`Không tìm thấy bệnh nhân `);
 
     await this.assertNoDuplicate(dto, existing.id);
@@ -201,79 +221,10 @@ export class PatientsService {
     const existing = await this.patientRepo.findOne({ where: { id } });
     if (!existing)
       throw new NotFoundException(`Không tìm thấy bệnh nhân ID: ${id}`);
-    await this.patientRepo.delete(id);
+    await this.patientRepo.update(id, { isActive: false });
     await this.cache.invalidateNamespace(NS);
   }
 
-  // ---------------------------------------------------------------------------
-  // Linking — Liên kết hồ sơ bệnh nhân với tài khoản người dùng
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Thuật toán matching đa cấp — tìm hồ sơ bệnh nhân chưa có tài khoản
-   * phù hợp với thông tin người dùng vừa đăng ký.
-   *
-   * Ưu tiên:
-   *  1. Hard match: identity_number + date_of_birth (tin cậy 100%)
-   *  2. Hard match: insurance_code (tin cậy 100%)
-   *  3. Soft match: email (tin cậy trung bình — dùng cho backward compat)
-   *
-   * Trả về Patient nếu tìm thấy, null nếu không.
-   */
-  async findMatchingPatientForUser(
-    email: string,
-    phone?: string,
-    dateOfBirth?: Date,
-    insuranceCode?: string,
-  ): Promise<Patient | null> {
-    // 1. Hard match bằng CCCD + ngày sinh
-    if (phone && dateOfBirth) {
-      const byId = await this.patientRepo.findOne({
-        where: { phone, userId: IsNull() },
-        select: { id: true, dateOfBirth: true },
-      });
-      if (byId && byId.dateOfBirth) {
-        const patDob = new Date(byId.dateOfBirth).toISOString().split('T')[0];
-        const userDob = new Date(dateOfBirth).toISOString().split('T')[0];
-        if (patDob === userDob) return byId;
-      }
-    }
-
-    // 2. Hard match bằng mã BHYT
-    if (insuranceCode) {
-      const byInsurance = await this.patientRepo.findOne({
-        where: { insuranceCode, userId: IsNull() },
-        select: { id: true },
-      });
-      if (byInsurance) return byInsurance;
-    }
-
-    // 3. Soft match bằng email (chỉ khi email hồ sơ được gán duy nhất)
-    if (email) {
-      const byEmail = await this.patientRepo.findOne({
-        where: { email: email.toLowerCase(), userId: IsNull() },
-        select: { id: true },
-      });
-      if (byEmail) return byEmail;
-    }
-
-    return null;
-  }
-  async linkUserToPatient(patientId: string, userId: string): Promise<void> {
-    await this.patientRepo.update(patientId, { userId });
-    await this.cache.invalidateNamespace(NS);
-  }
-
-  async linkUserToPatientByPhone(userId: string, phone: string): Promise<void> {
-    const patient = await this.patientRepo.findOne({
-      where: { phone },
-      select: { id: true, userId: true },
-    });
-    if (patient && !patient.userId) {
-      await this.patientRepo.update(patient.id, { userId });
-      await this.cache.invalidateNamespace(NS);
-    }
-  }
   async generatePatientCode(): Promise<string> {
     const year = new Date().getFullYear();
     const prefix = `BN-${year}-`;

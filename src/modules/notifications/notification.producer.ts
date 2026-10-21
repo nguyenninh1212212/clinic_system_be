@@ -1,3 +1,4 @@
+import { AccountType } from 'src/core/identity/account-type';
 import { Injectable, Logger } from '@nestjs/common';
 import { RabbitMQService } from 'src/core/rabbitmq/rabbitmq.service';
 import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
@@ -11,7 +12,8 @@ export interface NotificationPayload {
 }
 
 export interface NotificationToUserPayload {
-  userId: string;
+  accountId: string;
+  accountType: AccountType;
   message: string;
   type: string;
   link: string;
@@ -33,7 +35,7 @@ export class NotificationProducerService {
 
   sendNotificationToUser(payload: NotificationToUserPayload): void {
     this.logger.log(
-      `Gửi thông báo đến user [${payload.userId}]: "${payload.title}"`,
+      `Gửi thông báo đến user [${payload.accountId}]: "${payload.title}"`,
     );
     this.rabbitMQService.emit(
       RABBITMQ_PATTERNS.NOTIFICATION.SEND_TO_USER,
@@ -65,7 +67,7 @@ export class NotificationProducerService {
     delayMs: number,
   ): void {
     this.logger.log(
-      `Gửi thông báo delay (${delayMs}ms) → user [${payload.userId}]: "${payload.title}"`,
+      `Gửi thông báo delay (${delayMs}ms) → user [${payload.accountId}]: "${payload.title}"`,
     );
     this.rabbitMQService.emitWithDelay(
       RABBITMQ_PATTERNS.NOTIFICATION.SEND_TO_USER,

@@ -10,7 +10,7 @@ import {
   UsePipes,
 } from '@nestjs/common';
 import { CurrentUser } from 'src/core/decorators/current-user.decorator';
-import { JwtGuard } from 'src/core/guards/jwt.guard';
+import { AnyAccountJwtGuard, JwtGuard } from 'src/core/guards/jwt.guard';
 import type { CommerceActor } from 'src/modules/commerce/commerce-access/commerce-actor.interface';
 import { commerceValidation } from 'src/modules/commerce/shared/pipes/commerce-validation.pipe';
 import { CommerceQueryDto } from 'src/modules/commerce/shared/dto/commerce-query.dto';
@@ -18,7 +18,7 @@ import { PurchaseInvoiceDto } from './dto/purchase-invoice.dto';
 import { PurchaseInvoicesService } from './purchase-invoices.service';
 
 @Controller('invoices')
-@UseGuards(JwtGuard)
+@UseGuards(AnyAccountJwtGuard)
 @UsePipes(commerceValidation)
 export class PurchaseInvoicesController {
   constructor(private readonly invoices: PurchaseInvoicesService) {}

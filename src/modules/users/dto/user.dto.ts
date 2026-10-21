@@ -2,12 +2,14 @@ import {
   IsArray,
   IsBoolean,
   IsEnum,
+  IsIn,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { STAFF_ROLES } from 'src/core/identity/account-type';
 import { UserRole } from 'src/core/enums/commom.enum';
 
 export class CreateUserDto {
@@ -25,6 +27,7 @@ export class CreateUserDto {
 
   @IsNotEmpty()
   @IsEnum(UserRole)
+  @IsIn(STAFF_ROLES)
   role: UserRole;
 
   @IsNotEmpty()
@@ -53,6 +56,7 @@ export class UpdateUserDto {
 
   @IsNotEmpty()
   @IsEnum(UserRole)
+  @IsIn(STAFF_ROLES)
   role: UserRole;
 
   @IsNotEmpty()

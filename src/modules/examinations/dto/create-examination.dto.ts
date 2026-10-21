@@ -47,6 +47,7 @@ export class CreateExaminationDto {
 
 export class UpdateExaminationDto extends PartialType(CreateExaminationDto) {}
 export class QueryExaminationDto extends BaseQuery {
+  @ApiPropertyOptional() @IsOptional() @IsUUID() patientId?: string;
   @IsOptional()
   @IsString()
   isExist?: string;

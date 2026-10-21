@@ -1,5 +1,6 @@
 import { User } from 'src/modules/users/entities/user.entity';
 import {
+  Check,
   Column,
   Entity,
   JoinColumn,
@@ -9,6 +10,7 @@ import {
 import { BaseEntity } from 'src/modules/base/base.entity';
 
 @Entity('notifications')
+@Check('(user_id IS NOT NULL)::int + (patient_account_id IS NOT NULL)::int = 1')
 export class Notification extends BaseEntity {
   @PrimaryGeneratedColumn('increment')
   id: number;
@@ -28,10 +30,17 @@ export class Notification extends BaseEntity {
   @Column({ type: 'boolean', name: 'is_read', default: false })
   isRead: boolean;
 
-  @Column({ type: 'varchar', name: 'user_id' })
-  userId: string;
+  @Column({ type: 'uuid', name: 'user_id', nullable: true })
+  userId: string | null;
 
-  @ManyToOne(() => User, (user) => user.notifications)
+  @Column({ type: 'uuid', name: 'patient_account_id', nullable: true })
+  patientAccountId: string | null;
+
+  @ManyToOne('PatientAccount', { nullable: true, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'patient_account_id' })
+  account: import('../../patient_accounts/entities/patient-account.entity').PatientAccount;
+
+  @ManyToOne(() => User, (user) => user.notifications, { nullable: true, onDelete: 'RESTRICT' })
   @JoinColumn({ name: 'user_id', referencedColumnName: 'id' })
   user: User;
 }

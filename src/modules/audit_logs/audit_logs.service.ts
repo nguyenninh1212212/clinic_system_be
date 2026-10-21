@@ -19,6 +19,7 @@ export class AuditLogsService {
       page = 1,
       limit = 20,
       userId,
+      patientAccountId,
       action,
       entityName,
       entityId,
@@ -28,6 +29,7 @@ export class AuditLogsService {
 
     const where: Record<string, any> = {};
     if (userId) where.userId = userId;
+    if (patientAccountId) where.patientAccountId = patientAccountId;
     if (action) where.action = action;
     if (entityName) where.entityName = entityName;
     if (entityId) where.entityId = entityId;
@@ -46,9 +48,13 @@ export class AuditLogsService {
       where,
       relations: {
         user: true,
+        account: true,
       },
       select: {
         id: true,
+        userId: true,
+        patientAccountId: true,
+        account: { id: true, fullName: true },
         action: true,
         entityName: true,
         entityId: true,

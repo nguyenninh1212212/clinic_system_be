@@ -1,12 +1,14 @@
 import {
   IsEnum,
+  IsUUID,
+  MinLength,
   IsNotEmpty,
   IsOptional,
   IsString,
   MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
-import { Gender } from 'src/core/enums/commom.enum';
+import { Gender, PatientRelationship } from 'src/core/enums/commom.enum';
 import { Type } from 'class-transformer';
 
 export class CreatePatientDto {
@@ -62,25 +64,40 @@ export class UpdatePatientDto extends PartialType(CreatePatientDto) {}
 export class PatientQueryDto {
   @ApiPropertyOptional({ default: 1 })
   @Type(() => Number)
+  @IsOptional()
   page?: number = 1;
 
   @ApiPropertyOptional({ default: 10 })
   @Type(() => Number)
+  @IsOptional()
   limit?: number = 10;
 
   @ApiPropertyOptional({
     description: 'Tìm theo tên, SĐT, CCCD, mã bệnh nhân, mã BHYT',
   })
+  @IsOptional()
   search?: string;
 
   @ApiPropertyOptional({ description: 'Tìm theo tên, SĐT' })
+  @IsOptional()
   phoneNumber?: string;
 
   @ApiPropertyOptional({ description: 'Tìm theo tên, CCCD' })
+  @IsOptional()
   identityNumber?: string;
 
   @ApiPropertyOptional({ enum: Gender })
+  @IsOptional()
   gender?: Gender;
-  @ApiPropertyOptional() isActive?: boolean;
-  @ApiPropertyOptional() patientCode?: string;
+  @ApiPropertyOptional() @IsOptional() isActive?: boolean;
+  @ApiPropertyOptional() @IsOptional() patientCode?: string;
+}
+
+export class VerifyProfileRequestDto {
+  @ApiProperty() @IsUUID() patientId: string;
+  @ApiProperty() @IsString() @MinLength(8) @MaxLength(200) verificationReference: string;
+}
+
+export class RequestFamilyProfileDto extends CreatePatientDto {
+  @ApiPropertyOptional({ enum: PatientRelationship }) @IsOptional() @IsEnum(PatientRelationship) relationship?: PatientRelationship;
 }

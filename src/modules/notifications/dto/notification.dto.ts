@@ -1,6 +1,8 @@
+import { AccountType } from 'src/core/identity/account-type';
 import { Type } from 'class-transformer';
 import {
   IsDateString,
+  IsEnum,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -27,7 +29,10 @@ export class NotificationDto {
 
   @IsNotEmpty()
   @IsString()
-  userId: string;
+  recipientId: string;
+
+  @IsEnum(AccountType)
+  recipientType: AccountType;
 }
 
 export class NotificationQueryDto {

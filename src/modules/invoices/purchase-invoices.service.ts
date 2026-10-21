@@ -26,6 +26,7 @@ import { Invoice } from './entities/invoice.entity';
 import { InvoiceItem } from './entities/invoice-item.entity';
 import { Prescription } from '../prescriptions/entities/prescription.entity';
 import { PrescriptionItem } from '../prescription_items/entities/prescription_item.entity';
+import { AccountType } from 'src/core/identity/account-type';
 import { Patient } from '../patients/entities/patient.entity';
 import { UserPatientAccess } from '../user_patient_access/entities/user-patient-access.entity';
 import { PharmacyDispensing } from '../pharmacy/entities/pharmacy-dispensing.entity';
@@ -117,8 +118,9 @@ export class PurchaseInvoicesService {
         status: InvoiceStatus.PENDING_PAYMENT,
         subtotal: String(total),
         totalAmount: String(total),
-        createdBy: actor.id,
-        updatedBy: actor.id,
+        ...(actor.accountType === AccountType.STAFF
+          ? { createdBy: actor.id, updatedBy: actor.id }
+          : { createdByPatientAccountId: actor.id, updatedByPatientAccountId: actor.id }),
       });
       await manager.getRepository(InvoiceItem).insert(
         snapshots.map(({ item, price, lineTotal }) => ({
@@ -149,19 +151,7 @@ export class PurchaseInvoicesService {
     };
     let scopes: FindOptionsWhere<Invoice>[] = [filters];
     if (!staff) {
-      const owned = await this.db
-        .getRepository(Patient)
-        .find({ where: { userId: actor.id }, select: { id: true } });
-      const shared = await this.db.getRepository(UserPatientAccess).find({
-        where: { userId: actor.id, isActive: true },
-        select: { patientId: true },
-      });
-      const ids = [
-        ...new Set([
-          ...owned.map((p) => p.id),
-          ...shared.map((a) => a.patientId),
-        ]),
-      ];
+      const ids = await this.access.profileIds(actor);
       scopes = [
         {
           ...filters,

@@ -1,4 +1,10 @@
-import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { randomBytes } from 'crypto';
 import type {
@@ -15,14 +21,36 @@ function createSocialOAuthGuard(
   scope: string[],
 ) {
   @Injectable()
-  class SocialOAuthGuard extends AuthGuard(strategy) implements CanActivate {
+  class SocialOAuthGuard
+    extends AuthGuard(`patient-${strategy}`)
+    implements CanActivate
+  {
     async canActivate(context: ExecutionContext): Promise<boolean> {
       const request = context.switchToHttp().getRequest<OAuthRequest>();
       const response = context.switchToHttp().getResponse<ExpressResponse>();
-      if (!request.query?.code) {
+      const enabled =
+        strategy === 'google'
+          ? process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+          : process.env.FACEBOOK_APP_ID && process.env.FACEBOOK_APP_SECRET;
+      if (!enabled)
+        throw new ServiceUnavailableException('Chưa cấu hình OAuth provider');
+      if (request.query?.code || request.path.endsWith('/callback')) {
+        const expected = request.cookies?.[
+          `patient_oauth_state_${strategy}`
+        ] as unknown;
+        response.clearCookie(`patient_oauth_state_${strategy}`, {
+          path: '/api/v1/auth',
+        });
+        if (
+          typeof expected !== 'string' ||
+          !expected ||
+          request.query.state !== expected
+        )
+          throw new UnauthorizedException('OAuth state không hợp lệ');
+      } else {
         request.oauthState = randomBytes(32).toString('hex');
         response.cookie(
-          `oauth_state_${strategy}`,
+          `patient_oauth_state_${strategy}`,
           request.oauthState,
           this.cookieOptions,
         );

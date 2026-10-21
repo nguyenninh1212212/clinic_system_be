@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, ILike, Repository } from 'typeorm';
 import { NotificationDto, NotificationQueryDto } from './dto/notification.dto';
 import { Notification } from './entities/notification.entity';
+import { AccountActor, AccountType } from 'src/core/identity/account-type';
 
 @Injectable()
 export class NotificationsService {
@@ -13,12 +14,14 @@ export class NotificationsService {
   async createNotification(
     notification: NotificationDto,
   ): Promise<Notification> {
-    const newNotification = this.notificationRepository.create(notification);
+    const { recipientId, recipientType, ...content } = notification;
+    if (!Object.values(AccountType).includes(recipientType)) throw new BadRequestException('Cần loại người nhận');
+    const newNotification = this.notificationRepository.create({ ...content, userId: recipientType === AccountType.STAFF ? recipientId : null, patientAccountId: recipientType === AccountType.PATIENT ? recipientId : null });
     return this.notificationRepository.save(newNotification);
   }
 
   async getNotifications(
-    userId: string,
+    actor: AccountActor,
     query: NotificationQueryDto = new NotificationQueryDto(),
   ): Promise<{ notifications: Notification[]; unRead: number }> {
     const {
@@ -31,8 +34,9 @@ export class NotificationsService {
       dateTo,
     } = query;
     const skip = (page - 1) * limit;
+    const recipient = actor.accountType === AccountType.STAFF ? { userId: actor.id } : { patientAccountId: actor.id };
     const filters = {
-      userId,
+      ...recipient,
       ...(isRead !== undefined && {
         isRead: isRead === true || isRead === ('true' as any),
       }),
@@ -60,6 +64,7 @@ export class NotificationsService {
         select: {
           id: true,
           userId: true,
+        patientAccountId: true,
           title: true,
           message: true,
           type: true,
@@ -72,29 +77,15 @@ export class NotificationsService {
         take: limit,
       }),
       this.notificationRepository.count({
-        where: { userId, isRead: false },
+        where: { ...recipient, isRead: false },
       }),
     ]);
     return { notifications, unRead };
   }
-  async readNotification(userId: string, id: number): Promise<Notification> {
-    await this.notificationRepository.update(id, { isRead: true, userId });
-    const data = await this.notificationRepository.findOne({
-      where: { id, userId },
-      select: {
-        id: true,
-        userId: true,
-        title: true,
-        message: true,
-        type: true,
-        link: true,
-        isRead: true,
-        createdAt: true,
-      },
-    });
-    if (!data) {
-      throw new Error('Notification not found');
-    }
-    return data;
+  async readNotification(actor: AccountActor, id: number): Promise<Notification> {
+    const recipient = actor.accountType === AccountType.STAFF ? { userId: actor.id } : { patientAccountId: actor.id };
+    const result = await this.notificationRepository.update({ id, ...recipient }, { isRead: true });
+    if (!result.affected) throw new NotFoundException('Không tìm thấy thông báo');
+    return this.notificationRepository.findOneByOrFail({ id, ...recipient });
   }
 }

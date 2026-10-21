@@ -22,7 +22,7 @@ import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 import { CurrentUser } from 'src/core/decorators/current-user.decorator';
 import { Roles } from 'src/core/decorators/roles.decorator';
 import { UserRole } from 'src/core/enums/commom.enum';
-import { JwtGuard } from 'src/core/guards/jwt.guard';
+import { AnyAccountJwtGuard, JwtGuard } from 'src/core/guards/jwt.guard';
 import { RolesGuard } from 'src/core/guards/roles.guard';
 import {
   CreateDoctorDto,
@@ -37,7 +37,7 @@ import { DoctorsService } from './doctors.service';
 
 @ApiTags('Doctors')
 @ApiBearerAuth()
-@UseGuards(JwtGuard, RolesGuard)
+@UseGuards(AnyAccountJwtGuard, RolesGuard)
 @Controller('doctors')
 export class DoctorsController {
   constructor(private readonly doctorsService: DoctorsService) {}
@@ -50,6 +50,7 @@ export class DoctorsController {
   }
 
   @Get('me')
+  @UseGuards(JwtGuard)
   @ApiOperation({ summary: 'Lấy hồ sơ bác sĩ của user hiện tại' })
   async getMyProfile(@CurrentUser('id') userId: string) {
     const data = await this.doctorsService.findByUserId(userId);

@@ -21,7 +21,7 @@ import {
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 import { Roles } from 'src/core/decorators/roles.decorator';
 import { UserRole } from 'src/core/enums/commom.enum';
-import { JwtGuard } from 'src/core/guards/jwt.guard';
+import { AnyAccountJwtGuard, JwtGuard } from 'src/core/guards/jwt.guard';
 import { RolesGuard } from 'src/core/guards/roles.guard';
 import {
   CreateSpecialtyDto,
@@ -32,7 +32,7 @@ import { SpecialtiesService } from './specialties.service';
 
 @ApiTags('Specialties')
 @ApiBearerAuth()
-@UseGuards(JwtGuard, RolesGuard)
+@UseGuards(AnyAccountJwtGuard, RolesGuard)
 @Controller('specialties')
 export class SpecialtiesController {
   constructor(private readonly specialtiesService: SpecialtiesService) {}
