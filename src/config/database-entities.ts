@@ -37,7 +37,11 @@ import { UserPatientAccess } from 'src/modules/user_patient_access/entities/user
 
 export const DATABASE_ENTITIES = [
   PatientIdentityChallenge,
-  PatientAccount, PatientAuthProvider, PatientPasswordReset, PatientProfileRequest, ProfileLinkVerification,
+  PatientAccount,
+  PatientAuthProvider,
+  PatientPasswordReset,
+  PatientProfileRequest,
+  ProfileLinkVerification,
   Position,
   OutboxEvent,
   ConsumedEvent,
