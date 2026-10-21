@@ -6,20 +6,17 @@ import { WebSocketService } from './websocket.service';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 
 @Module({
-    imports: [
+  imports: [
     JwtModule.registerAsync({
       imports: [ConfigModule],
-      useFactory: async (configService: ConfigService) => ({
+      useFactory: (configService: ConfigService) => ({
         secret: configService.get<string>('JWT_SECRET'),
         signOptions: { expiresIn: '30m' },
       }),
       inject: [ConfigService],
     }),
   ],
-  providers: [
-    AppWebSocketGateway,
-    WebSocketService,
-  ],
+  providers: [AppWebSocketGateway, WebSocketService],
   exports: [WebSocketService],
 })
 export class WebSocketModule {}

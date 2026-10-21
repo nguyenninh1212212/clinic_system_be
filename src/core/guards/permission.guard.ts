@@ -1,9 +1,18 @@
-import { Injectable, CanActivate, ExecutionContext, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  CanActivate,
+  ExecutionContext,
+  ForbiddenException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { PermissionService } from '../../modules/permissions/permission.service';
-import { PermissionAction, ResourceType } from '../../modules/permissions/entities/permission.entity';
+import {
+  PermissionAction,
+  ResourceType,
+} from '../../modules/permissions/entities/permission.entity';
 import { PERMISSIONS_KEY } from '../decorators/permissions.decorator';
 import { UserRole } from '../enums/commom.enum';
+import { Request } from 'express';
 
 export interface RequiredPermission {
   action: PermissionAction;
@@ -18,16 +27,15 @@ export class PermissionGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const requiredPermissions = this.reflector.getAllAndOverride<RequiredPermission[]>(PERMISSIONS_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    const requiredPermissions = this.reflector.getAllAndOverride<
+      RequiredPermission[]
+    >(PERMISSIONS_KEY, [context.getHandler(), context.getClass()]);
 
     if (!requiredPermissions) {
       return true;
     }
 
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<Request>();
     const user = request.user;
 
     if (!user) {
@@ -36,10 +44,10 @@ export class PermissionGuard implements CanActivate {
     if (user.role === UserRole.SUPER_ADMIN) {
       return true;
     }
-    const requiredRoles = this.reflector.getAllAndOverride<UserRole[]>('roles', [
-      context.getHandler(),
-      context.getClass(),
-    ]);
+    const requiredRoles = this.reflector.getAllAndOverride<UserRole[]>(
+      'roles',
+      [context.getHandler(), context.getClass()],
+    );
 
     if (user.role === UserRole.ADMIN) {
       if (requiredRoles && requiredRoles.includes(UserRole.SUPER_ADMIN)) {
@@ -56,7 +64,9 @@ export class PermissionGuard implements CanActivate {
       );
 
       if (!hasPermission) {
-        throw new ForbiddenException('Bạn không có quyền thao tác trên tài nguyên này');
+        throw new ForbiddenException(
+          'Bạn không có quyền thao tác trên tài nguyên này',
+        );
       }
     }
 

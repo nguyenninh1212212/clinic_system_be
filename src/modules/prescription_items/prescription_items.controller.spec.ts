@@ -11,7 +11,9 @@ describe('PrescriptionItemsController', () => {
       providers: [PrescriptionItemsService],
     }).compile();
 
-    controller = module.get<PrescriptionItemsController>(PrescriptionItemsController);
+    controller = module.get<PrescriptionItemsController>(
+      PrescriptionItemsController,
+    );
   });
 
   it('should be defined', () => {

@@ -8,7 +8,10 @@ import { SocialAuthService } from './social-auth.service';
 import { PassportModule } from '@nestjs/passport';
 import { GoogleStrategy } from './strategies/google.strategy';
 import { FacebookStrategy } from './strategies/facebook.strategy';
-import { FacebookOAuthGuard, GoogleOAuthGuard } from './guards/social-oauth.guard';
+import {
+  FacebookOAuthGuard,
+  GoogleOAuthGuard,
+} from '../../core/guards/social-oauth.guard';
 
 @Module({
   imports: [
@@ -21,7 +24,15 @@ import { FacebookOAuthGuard, GoogleOAuthGuard } from './guards/social-oauth.guar
     LoggerModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtService, SocialAuthService, GoogleStrategy, FacebookStrategy, GoogleOAuthGuard, FacebookOAuthGuard],
+  providers: [
+    AuthService,
+    JwtService,
+    SocialAuthService,
+    GoogleStrategy,
+    FacebookStrategy,
+    GoogleOAuthGuard,
+    FacebookOAuthGuard,
+  ],
   exports: [AuthService],
 })
 export class AuthModule {}

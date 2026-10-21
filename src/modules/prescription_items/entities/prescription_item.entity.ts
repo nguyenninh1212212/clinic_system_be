@@ -35,11 +35,11 @@ export class PrescriptionItem extends BaseEntity {
   @Column({ type: 'text', nullable: true })
   note: string;
 
-  @ManyToOne(
-    () => Prescription,
-    (prescription) => prescription.items,
-    {   onDelete: 'CASCADE', eager: false, nullable: false },
-  )
+  @ManyToOne(() => Prescription, (prescription) => prescription.items, {
+    onDelete: 'CASCADE',
+    eager: false,
+    nullable: false,
+  })
   @JoinColumn({ name: 'prescription_id' })
   prescription: Prescription;
 

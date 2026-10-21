@@ -33,7 +33,7 @@ export class User extends BaseEntity {
   @Column({ name: 'full_name' })
   fullName: string;
 
-  @Column({ name: 'phone', unique: true ,nullable:true})
+  @Column({ name: 'phone', unique: true, nullable: true })
   phone: string;
 
   @Column({ type: 'enum', enum: UserRole, default: UserRole.USER })

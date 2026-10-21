@@ -8,12 +8,16 @@ export class CreateDoctorShiftDto {
 
   @ApiProperty({ example: '08:00' })
   @IsString()
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'startTime phải có định dạng HH:mm' })
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, {
+    message: 'startTime phải có định dạng HH:mm',
+  })
   startTime: string;
 
   @ApiProperty({ example: '12:00' })
   @IsString()
-  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'endTime phải có định dạng HH:mm' })
+  @Matches(/^([01]\d|2[0-3]):[0-5]\d$/, {
+    message: 'endTime phải có định dạng HH:mm',
+  })
   endTime: string;
 }
 

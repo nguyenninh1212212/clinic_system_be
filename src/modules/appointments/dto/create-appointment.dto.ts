@@ -10,7 +10,10 @@ import { AppointmentStatus, BookingType } from 'src/core/enums/commom.enum';
 import { PartialType } from '@nestjs/swagger';
 
 export class CreateAppointmentDto {
-  @ApiProperty({ example: 'uuid-patient', description: 'ID hồ sơ bệnh nhân đến khám' })
+  @ApiProperty({
+    example: 'uuid-patient',
+    description: 'ID hồ sơ bệnh nhân đến khám',
+  })
   @IsNotEmpty()
   @IsUUID()
   patientId: string;
@@ -35,7 +38,9 @@ export class CreateAppointmentDto {
    * Nullable khi tạo tại quầy tiếp nhận.
    * Thông thường được inject tự động từ JWT token tại Controller.
    */
-  @ApiPropertyOptional({ description: 'ID User đặt lịch hộ (tự động từ JWT, không cần gửi)' })
+  @ApiPropertyOptional({
+    description: 'ID User đặt lịch hộ (tự động từ JWT, không cần gửi)',
+  })
   @IsOptional()
   @IsUUID()
   bookedByUserId?: string;
@@ -77,7 +82,8 @@ export class AppointmentQueryDto {
   @ApiPropertyOptional() licenseNumber?: string;
   @ApiPropertyOptional({ enum: AppointmentStatus }) status?: AppointmentStatus;
   @ApiPropertyOptional({ example: '2026-09-25' }) date?: string;
-  @ApiPropertyOptional({ description: 'Lọc theo người đặt lịch hộ' }) bookedByUserId?: string;
+  @ApiPropertyOptional({ description: 'Lọc theo người đặt lịch hộ' })
+  bookedByUserId?: string;
   @ApiPropertyOptional({ example: '2026-09-01' }) dateFrom?: string;
   @ApiPropertyOptional({ example: '2026-09-30' }) dateTo?: string;
 }

@@ -6,7 +6,9 @@ import { RequestContext } from 'nestjs-request-context';
 export class CurrentUserMiddleware implements NestMiddleware {
   use(req: Request, res: Response, next: NextFunction) {
     if (req.user && req.user.id) {
-      RequestContext.currentContext.req.currentUserId = req.user.id;
+      (
+        RequestContext.currentContext.req as { currentUserId: string }
+      ).currentUserId = req.user.id;
     }
     next();
   }

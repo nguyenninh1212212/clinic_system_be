@@ -27,7 +27,6 @@ import { SocialProfile } from '../auth/social-auth.service';
 import { Patient } from '../patients/entities/patient.entity';
 import { PatientsService } from '../patients/patients.service';
 import { UserPatientAccessService } from '../user_patient_access/user-patient-access.service';
-import { PatientRelationship } from 'src/core/enums/commom.enum';
 import { RabbitMQService } from 'src/core/rabbitmq/rabbitmq.service';
 import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
 
@@ -110,8 +109,8 @@ export class UsersService {
 
     await this.usersRepository.update(id, {
       ...user,
-      departmentId: user.departmentId as number,
-      positionId: user.positionId as number,
+      departmentId: user.departmentId,
+      positionId: user.positionId,
     });
 
     const userData = await this.findById(id);
@@ -381,19 +380,17 @@ export class UsersService {
     );
 
     if (patient && !patient.userId) {
-      Promise.all([
-        this.rabbitMQService.emit(
-          RABBITMQ_PATTERNS.ACCOUNT.LINK_ACCOUNT_PATIENT,
-          {
-            patientId: patient.id,
-            userId: userId,
-          },
-        ),
-        this.rabbitMQService.emit(RABBITMQ_PATTERNS.ACCOUNT.LINK_ACCOUNT, {
+      this.rabbitMQService.emit(
+        RABBITMQ_PATTERNS.ACCOUNT.LINK_ACCOUNT_PATIENT,
+        {
           patientId: patient.id,
           userId: userId,
-        }),
-      ]);
+        },
+      );
+      this.rabbitMQService.emit(RABBITMQ_PATTERNS.ACCOUNT.LINK_ACCOUNT, {
+        patientId: patient.id,
+        userId: userId,
+      });
     }
   }
 
@@ -418,17 +415,15 @@ export class UsersService {
     }
 
     const email = profile.email.toLowerCase();
-    let user = await this.findByEmail(email);
+    const user = await this.findByEmail(email);
 
     if (user) {
-      // ACCOUNT LINKING: User already exists (via Local or another 3rd-party provider).
-      // Link this provider to the SAME existing user entity!
       const newProvider = this.userProviderRepository.create({
         userId: user.id,
         provider: profile.provider,
         providerId: profile.providerId,
         providerEmail: email,
-        metadata: profile.raw,
+        metadata: profile.raw as Record<string, unknown>,
       });
       await this.userProviderRepository.save(newProvider);
 
@@ -464,7 +459,7 @@ export class UsersService {
       provider: profile.provider,
       providerId: profile.providerId,
       providerEmail: email,
-      metadata: profile.raw,
+      metadata: profile.raw as Record<string, unknown>,
     });
     await this.userProviderRepository.save(newProvider);
 
@@ -503,7 +498,7 @@ export class UsersService {
       provider: profile.provider,
       providerId: profile.providerId,
       providerEmail: profile.email || user.email,
-      metadata: profile.raw,
+      metadata: profile.raw as Record<string, unknown>,
     });
     return this.userProviderRepository.save(newProvider);
   }

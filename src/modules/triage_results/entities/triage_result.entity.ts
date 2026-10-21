@@ -1,15 +1,13 @@
+import { TriageLevel } from 'src/core/enums/commom.enum';
 import {
   Column,
   Entity,
   JoinColumn,
-  ManyToOne,
   OneToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
-import { BaseEntity } from '../../base/base.entity';
 import { Appointment } from '../../appointments/entities/appointment.entity';
-import { TriageLevel } from 'src/core/enums/commom.enum';
-
+import { BaseEntity } from '../../base/base.entity';
 
 @Entity('triage_results')
 export class TriageResult extends BaseEntity {
@@ -26,7 +24,12 @@ export class TriageResult extends BaseEntity {
   })
   bloodPressure: string;
 
-  @Column({ name: 'heart_rate', type: 'int', nullable: true, comment: 'nhịp/phút' })
+  @Column({
+    name: 'heart_rate',
+    type: 'int',
+    nullable: true,
+    comment: 'nhịp/phút',
+  })
   heartRate: number;
 
   @Column({
@@ -39,10 +42,22 @@ export class TriageResult extends BaseEntity {
   })
   temperature: number;
 
-  @Column({ type: 'decimal', precision: 5, scale: 2, nullable: true, comment: 'kg' })
+  @Column({
+    type: 'decimal',
+    precision: 5,
+    scale: 2,
+    nullable: true,
+    comment: 'kg',
+  })
   weight: number;
 
-  @Column({ type: 'decimal', precision: 5, scale: 2, nullable: true, comment: 'cm' })
+  @Column({
+    type: 'decimal',
+    precision: 5,
+    scale: 2,
+    nullable: true,
+    comment: 'cm',
+  })
   height: number;
 
   @Column({ name: 'spo2', type: 'int', nullable: true, comment: '% SpO2' })

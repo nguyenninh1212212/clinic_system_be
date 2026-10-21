@@ -35,6 +35,7 @@ import { PatientsService } from './patients.service';
 import { EventPattern, Payload, Ctx, RmqContext } from '@nestjs/microservices';
 import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
 import { JwtPayloadDto } from '../auth/dto/jwt.dto';
+import type { Channel, ConsumeMessage } from 'amqplib';
 
 @ApiTags('Patients')
 @ApiBearerAuth()
@@ -140,8 +141,8 @@ export class PatientsController {
     },
     @Ctx() context: RmqContext,
   ) {
-    const channel = context.getChannelRef();
-    const message = context.getMessage();
+    const channel = context.getChannelRef() as Channel;
+    const message = context.getMessage() as ConsumeMessage;
     try {
       await this.patientsService.linkUserToPatient(
         payload.patientId,

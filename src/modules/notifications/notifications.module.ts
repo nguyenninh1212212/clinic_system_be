@@ -11,7 +11,12 @@ import { RabbitMQModule } from 'src/core/rabbitmq/rabbitmq.module';
 import { NotificationsModule as GatewayNotificationsModule } from 'src/gateway/notifications/notifications.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Notification]),  UsersModule,RabbitMQModule,GatewayNotificationsModule],
+  imports: [
+    TypeOrmModule.forFeature([Notification]),
+    UsersModule,
+    RabbitMQModule,
+    GatewayNotificationsModule,
+  ],
   controllers: [NotificationsController, NotificationListenerController],
   providers: [NotificationsService, NotificationProducerService, JwtService],
   exports: [NotificationsService, NotificationProducerService],

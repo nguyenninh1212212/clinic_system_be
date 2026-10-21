@@ -1,18 +1,30 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, ILike, LessThanOrEqual, MoreThanOrEqual, Repository } from 'typeorm';
+import {
+  Between,
+  ILike,
+  LessThanOrEqual,
+  MoreThanOrEqual,
+  Repository,
+} from 'typeorm';
 import { StockTransaction } from './entities/stock_transaction.entity';
-import { CreateStockTransactionDto, StockTransactionQueryDto } from './dto/create-stock_transaction.dto';
+import {
+  CreateStockTransactionDto,
+  StockTransactionQueryDto,
+} from './dto/create-stock_transaction.dto';
 import { StockTransactionType } from 'src/core/enums/commom.enum';
 import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
-import { fillDailyChart, resolveChartDateRange } from 'src/core/utils/chart.utils';
+import {
+  fillDailyChart,
+  resolveChartDateRange,
+} from 'src/core/utils/chart.utils';
 
 @Injectable()
 export class StockTransactionsService {
   constructor(
     @InjectRepository(StockTransaction)
     private readonly txRepo: Repository<StockTransaction>,
-  ) { }
+  ) {}
 
   async getChartData(query: ChartQueryDto) {
     const { dateFrom, dateTo } = resolveChartDateRange(query);
@@ -33,7 +45,11 @@ export class StockTransactionsService {
         .addSelect('COUNT(*)', 'count')
         .addSelect('COALESCE(SUM(transaction.quantity), 0)', 'quantity')
         .groupBy('transaction.transaction_type')
-        .getRawMany<{ type: StockTransactionType; count: string; quantity: string }>(),
+        .getRawMany<{
+          type: StockTransactionType;
+          count: string;
+          quantity: string;
+        }>(),
       baseQuery
         .clone()
         .select(
@@ -48,8 +64,12 @@ export class StockTransactionsService {
       baseQuery.clone().getCount(),
     ]);
     const typeMap = new Map(typeCounts.map((row) => [row.type, row]));
-    const dailyMap = new Map(dailyCounts.map((row) => [row.date, Number(row.count)]));
-    const quantityMap = new Map(dailyCounts.map((row) => [row.date, Number(row.quantity)]));
+    const dailyMap = new Map(
+      dailyCounts.map((row) => [row.date, Number(row.count)]),
+    );
+    const quantityMap = new Map(
+      dailyCounts.map((row) => [row.date, Number(row.quantity)]),
+    );
 
     return {
       period: { dateFrom, dateTo },
@@ -67,7 +87,17 @@ export class StockTransactionsService {
   }
 
   async findAll(query: StockTransactionQueryDto) {
-    const { page = 1, limit = 10, inventoryId, transactionType, referenceId, quantity, note, dateFrom, dateTo } = query;
+    const {
+      page = 1,
+      limit = 10,
+      inventoryId,
+      transactionType,
+      referenceId,
+      quantity,
+      note,
+      dateFrom,
+      dateTo,
+    } = query;
 
     const where: Record<string, any> = {};
     if (inventoryId) where.inventoryId = inventoryId;
@@ -76,7 +106,10 @@ export class StockTransactionsService {
     if (quantity !== undefined) where.quantity = quantity;
     if (note) where.note = ILike(`%${note}%`);
     if (dateFrom && dateTo) {
-      where.transactedAt = Between(new Date(dateFrom), new Date(dateTo + 'T23:59:59Z'));
+      where.transactedAt = Between(
+        new Date(dateFrom),
+        new Date(dateTo + 'T23:59:59Z'),
+      );
     } else if (dateFrom) {
       where.transactedAt = MoreThanOrEqual(new Date(dateFrom));
     } else if (dateTo) {
@@ -108,7 +141,15 @@ export class StockTransactionsService {
       take: +limit,
     });
 
-    return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
+    return {
+      data,
+      pagination: {
+        page: +page,
+        limit: +limit,
+        total,
+        totalPages: Math.ceil(total / +limit),
+      },
+    };
   }
 
   async findById(id: number) {
@@ -129,7 +170,8 @@ export class StockTransactionsService {
 
   async remove(id: number) {
     const existing = await this.txRepo.findOne({ where: { id } });
-    if (!existing) throw new NotFoundException(`Không tìm thấy giao dịch ID: ${id}`);
+    if (!existing)
+      throw new NotFoundException(`Không tìm thấy giao dịch ID: ${id}`);
     await this.txRepo.delete(id);
   }
 }

@@ -5,9 +5,15 @@ import { AuditAction } from '../entities/audit_log.entity';
 
 export class CreateAuditLogDto {
   @ApiPropertyOptional() @IsOptional() @IsString() userId?: string;
-  @ApiProperty({ enum: AuditAction }) @IsNotEmpty() @IsEnum(AuditAction) action: AuditAction;
-  @ApiProperty({ example: 'users' }) @IsNotEmpty() @IsString() entityName: string;
-  @ApiPropertyOptional() @IsOptional() @IsString() entityId?: string;
+  @ApiProperty({ enum: AuditAction })
+  @IsNotEmpty()
+  @IsEnum(AuditAction)
+  action: AuditAction;
+  @ApiProperty({ example: 'users' })
+  @IsNotEmpty()
+  @IsString()
+  entityName: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() entityId?: any;
   @ApiPropertyOptional() @IsOptional() oldValue?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() newValue?: Record<string, any>;
   @ApiPropertyOptional() @IsOptional() @IsString() ipAddress?: string;

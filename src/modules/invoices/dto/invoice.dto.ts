@@ -107,7 +107,9 @@ export class InvoiceQueryDto {
   @Min(1)
   limit = 10;
 
-  @ApiPropertyOptional({ description: 'Tìm theo mã hóa đơn hoặc tên người mua' })
+  @ApiPropertyOptional({
+    description: 'Tìm theo mã hóa đơn hoặc tên người mua',
+  })
   @IsOptional()
   @IsString()
   search?: string;

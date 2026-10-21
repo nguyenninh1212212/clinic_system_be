@@ -39,8 +39,8 @@ export class Examination extends BaseEntity {
 
   @OneToOne(() => Appointment, (appointment) => appointment.examination, {
     eager: false,
-    cascade:true,
-    onDelete:'CASCADE'
+    cascade: true,
+    onDelete: 'CASCADE',
   })
   @JoinColumn({ name: 'appointment_id' })
   appointment: Appointment;

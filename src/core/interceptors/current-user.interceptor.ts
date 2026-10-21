@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Observable } from 'rxjs';
 import { RequestContext } from 'nestjs-request-context';
+import { JwtPayloadDto } from 'src/modules/auth/dto/jwt.dto';
 
 @Injectable()
 export class CurrentUserInterceptor implements NestInterceptor {
@@ -13,9 +14,12 @@ export class CurrentUserInterceptor implements NestInterceptor {
     context: ExecutionContext,
     next: CallHandler<any>,
   ): Observable<any> {
-    const req = context.switchToHttp().getRequest();
+    const req: { user: JwtPayloadDto; currentUserId: string } = context
+      .switchToHttp()
+      .getRequest();
     const currentUserId = req.user?.id;
-    const requestContext = RequestContext.currentContext?.req;
+    const requestContext: { user: JwtPayloadDto; currentUserId: string } =
+      RequestContext.currentContext?.req;
     if (currentUserId) {
       req.currentUserId = currentUserId;
     }

@@ -1,4 +1,3 @@
-
 import { Injectable } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 
@@ -19,25 +18,13 @@ export class WebSocketService {
   }
 
   // Emit tới một user
-  emitToUser(
-    userId: string | number,
-    event: string,
-    data: unknown,
-  ): void {
-    this.server
-      ?.to(`user_${userId}`)
-      .emit(event, data);
+  emitToUser(userId: string | number, event: string, data: unknown): void {
+    this.server?.to(`user_${userId}`).emit(event, data);
   }
 
   // Emit tới một department
-  emitToDepartment(
-    departmentCode: string,
-    event: string,
-    data: unknown,
-  ): void {
-    this.server
-      ?.to(`department_${departmentCode}`)
-      .emit(event, data);
+  emitToDepartment(departmentCode: string, event: string, data: unknown): void {
+    this.server?.to(`department_${departmentCode}`).emit(event, data);
   }
 
   // Emit tới toàn bộ client đang kết nối
@@ -46,18 +33,11 @@ export class WebSocketService {
   }
 
   // Emit tới room cụ thể
-  sendToRoom(
-    room: string,
-    event: string,
-    data: unknown,
-  ): void {
+  sendToRoom(room: string, event: string, data: unknown): void {
     this.server?.to(room).emit(event, data);
   }
 
-  async joinUserRoom(
-    client: Socket,
-    userId: string | number,
-  ): Promise<void> {
+  async joinUserRoom(client: Socket, userId: string | number): Promise<void> {
     await client.join(`user_${userId}`);
   }
 
@@ -70,10 +50,7 @@ export class WebSocketService {
     await client.join(`department_${departmentCode}`);
   }
 
-  async leaveUserRoom(
-    client: Socket,
-    userId: string | number,
-  ): Promise<void> {
+  async leaveUserRoom(client: Socket, userId: string | number): Promise<void> {
     await client.leave(`user_${userId}`);
   }
 

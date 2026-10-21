@@ -7,7 +7,6 @@ import {
   HttpStatus,
   Param,
   ParseIntPipe,
-  Post,
   Put,
   Query,
   UseGuards,
@@ -20,12 +19,11 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
-import { CurrentUser } from 'src/core/decorators/current-user.decorator';
 import { Roles } from 'src/core/decorators/roles.decorator';
 import { UserRole } from 'src/core/enums/commom.enum';
 import { JwtGuard } from 'src/core/guards/jwt.guard';
 import { RolesGuard } from 'src/core/guards/roles.guard';
-import { CreatePositionDto, PositionQueryDto, UpdatePositionDto } from './dto/position.dto';
+import { PositionQueryDto, UpdatePositionDto } from './dto/position.dto';
 import { PositionsService } from './positions.service';
 
 @ApiTags('Positions')
@@ -40,7 +38,9 @@ export class PositionsController {
   // ──────────────────────────────────────────────
   @Get()
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.MANAGER)
-  @ApiOperation({ summary: 'Lấy danh sách vị trí (phân trang, filter, search)' })
+  @ApiOperation({
+    summary: 'Lấy danh sách vị trí (phân trang, filter, search)',
+  })
   @ApiResponse({ status: 200, description: 'Danh sách vị trí' })
   async findAll(@Query() query: PositionQueryDto) {
     const result = await this.positionsService.findAll(query);
@@ -51,16 +51,15 @@ export class PositionsController {
   // GET /positions/all  — Tất cả đang hoạt động (cho dropdown)
   // ──────────────────────────────────────────────
   @Get('all')
-  @ApiOperation({ summary: 'Lấy tất cả vị trí đang hoạt động (dùng cho dropdown)' })
+  @ApiOperation({
+    summary: 'Lấy tất cả vị trí đang hoạt động (dùng cho dropdown)',
+  })
   @ApiResponse({ status: 200, description: 'Danh sách tất cả vị trí active' })
   async findAllActive(@Query() query: PositionQueryDto) {
     const data = await this.positionsService.findAllActive(query);
     return AppResponse.ok(data, 'Lấy danh sách vị trí thành công');
   }
 
-  // ──────────────────────────────────────────────
-  // GET /positions/:id  — Chi tiết
-  // ──────────────────────────────────────────────
   @Get(':id')
   @ApiOperation({ summary: 'Lấy chi tiết vị trí theo ID' })
   @ApiParam({ name: 'id', type: Number })
@@ -71,22 +70,19 @@ export class PositionsController {
     return AppResponse.ok(data, 'Lấy chi tiết vị trí thành công');
   }
 
-  // ──────────────────────────────────────────────
-  // POST /positions  — Tạo mới
-  // ──────────────────────────────────────────────
-  @Post()
-  @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
-  @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Tạo vị trí mới' })
-  @ApiResponse({ status: 201, description: 'Tạo vị trí thành công' })
-  @ApiResponse({ status: 409, description: 'Mã vị trí đã tồn tại' })
-  async create(
-    @Body() dto: CreatePositionDto,
-    @CurrentUser('id') userId: string,
-  ) {
-    const data = await this.positionsService.create(dto);
-    return AppResponse.created(data, 'Tạo vị trí thành công');
-  }
+  // @Post()
+  // @Roles(UserRole.SUPER_ADMIN, UserRole.ADMIN)
+  // @HttpCode(HttpStatus.CREATED)
+  // @ApiOperation({ summary: 'Tạo vị trí mới' })
+  // @ApiResponse({ status: 201, description: 'Tạo vị trí thành công' })
+  // @ApiResponse({ status: 409, description: 'Mã vị trí đã tồn tại' })
+  // async create(
+  //   @Body() dto: CreatePositionDto,
+  //   @CurrentUser('id') userId: string,
+  // ) {
+  //   const data = await this.positionsService.create(dto);
+  //   return AppResponse.created(data, 'Tạo vị trí thành công');
+  // }
 
   // ──────────────────────────────────────────────
   // PUT /positions/:id  — Cập nhật

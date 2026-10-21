@@ -11,4 +11,4 @@ import { JwtService } from '@nestjs/jwt';
   providers: [PositionsService, JwtService],
   exports: [PositionsService],
 })
-export class PositionsModule { }
+export class PositionsModule {}

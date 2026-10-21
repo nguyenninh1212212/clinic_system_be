@@ -2,17 +2,24 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Between, ILike, Repository } from 'typeorm';
 import { TriageResult } from './entities/triage_result.entity';
-import { CreateTriageResultDto, TriageQueryDto, UpdateTriageResultDto } from './dto/create-triage_result.dto';
+import {
+  CreateTriageResultDto,
+  TriageQueryDto,
+  UpdateTriageResultDto,
+} from './dto/create-triage_result.dto';
 import { TriageLevel } from 'src/core/enums/commom.enum';
 import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
-import { fillDailyChart, resolveChartDateRange } from 'src/core/utils/chart.utils';
+import {
+  fillDailyChart,
+  resolveChartDateRange,
+} from 'src/core/utils/chart.utils';
 
 @Injectable()
 export class TriageResultsService {
   constructor(
     @InjectRepository(TriageResult)
     private readonly triageRepo: Repository<TriageResult>,
-  ) { }
+  ) {}
 
   async getChartData(query: ChartQueryDto) {
     const { dateFrom, dateTo } = resolveChartDateRange(query);
@@ -64,7 +71,15 @@ export class TriageResultsService {
   }
 
   async findAll(query: TriageQueryDto = new TriageQueryDto()) {
-    const { page = 1, limit = 10, appointmentId, triageLevel, chiefComplaint, dateFrom, dateTo } = query;
+    const {
+      page = 1,
+      limit = 10,
+      appointmentId,
+      triageLevel,
+      chiefComplaint,
+      dateFrom,
+      dateTo,
+    } = query;
     const [data, total] = await this.triageRepo.findAndCount({
       where: {
         ...(appointmentId && { appointmentId }),
@@ -74,7 +89,9 @@ export class TriageResultsService {
           ? {
               triagedAt: Between(
                 dateFrom ? new Date(dateFrom) : new Date(0),
-                dateTo ? new Date(`${dateTo}T23:59:59.999`) : new Date('9999-12-31'),
+                dateTo
+                  ? new Date(`${dateTo}T23:59:59.999`)
+                  : new Date('9999-12-31'),
               ),
             }
           : {}),
@@ -103,7 +120,15 @@ export class TriageResultsService {
       take: +limit,
     });
 
-    return { data, pagination: { page: +page, limit: +limit, total, totalPages: Math.ceil(total / +limit) } };
+    return {
+      data,
+      pagination: {
+        page: +page,
+        limit: +limit,
+        total,
+        totalPages: Math.ceil(total / +limit),
+      },
+    };
   }
 
   async findById(id: number) {
@@ -111,7 +136,8 @@ export class TriageResultsService {
       where: { id },
       relations: { appointment: { patient: true } },
     });
-    if (!triage) throw new NotFoundException(`Không tìm thấy kết quả phân loại ID: ${id}`);
+    if (!triage)
+      throw new NotFoundException(`Không tìm thấy kết quả phân loại ID: ${id}`);
     return triage;
   }
 
@@ -123,10 +149,15 @@ export class TriageResultsService {
   }
 
   async create(dto: CreateTriageResultDto) {
-    const existing = await this.triageRepo.findOne({ where: { appointmentId: dto.appointmentId } });
+    const existing = await this.triageRepo.findOne({
+      where: { appointmentId: dto.appointmentId },
+    });
     if (existing) {
       // Update nếu đã có
-      await this.triageRepo.update(existing.id, { ...dto, triagedAt: new Date() } as any);
+      await this.triageRepo.update(existing.id, {
+        ...dto,
+        triagedAt: new Date(),
+      });
       return this.findById(existing.id);
     }
     const saved = await this.triageRepo.save(
@@ -137,14 +168,16 @@ export class TriageResultsService {
 
   async update(id: number, dto: UpdateTriageResultDto) {
     const existing = await this.triageRepo.findOne({ where: { id } });
-    if (!existing) throw new NotFoundException(`Không tìm thấy kết quả phân loại ID: ${id}`);
-    await this.triageRepo.update(id, dto as any);
+    if (!existing)
+      throw new NotFoundException(`Không tìm thấy kết quả phân loại ID: ${id}`);
+    await this.triageRepo.update(id, dto);
     return this.findById(id);
   }
 
   async remove(id: number) {
     const existing = await this.triageRepo.findOne({ where: { id } });
-    if (!existing) throw new NotFoundException(`Không tìm thấy kết quả phân loại ID: ${id}`);
+    if (!existing)
+      throw new NotFoundException(`Không tìm thấy kết quả phân loại ID: ${id}`);
     await this.triageRepo.delete(id);
   }
 }

@@ -1,4 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { PermissionService } from './permission.service';
 import { JwtGuard } from 'src/core/guards/jwt.guard';
 import { RolesGuard } from 'src/core/guards/roles.guard';
@@ -24,7 +34,10 @@ export class PermissionsController {
   @Put('/:id')
   @UseGuards(JwtGuard, RolesGuard)
   @Roles(UserRole.SUPER_ADMIN)
-  async updatePermissions(@Body() body: CreatePermissionDto, @Param('id') id: number) {
+  async updatePermissions(
+    @Body() body: CreatePermissionDto,
+    @Param('id') id: number,
+  ) {
     return this.permissionService.updatePermission(id, body);
   }
   @ApiOperation({ summary: 'Tạo quyền mới' })

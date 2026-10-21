@@ -5,6 +5,7 @@ import { NotificationGatewayService } from 'src/gateway/notifications/notificati
 import { UsersService } from '../users/users.service';
 import { NotificationsService } from './notifications.service';
 import * as notificationProducer from './notification.producer';
+import { Channel, ConsumeMessage } from 'amqplib';
 
 @Controller()
 export class NotificationListenerController {
@@ -14,7 +15,7 @@ export class NotificationListenerController {
     private readonly notificationsService: NotificationsService,
     private readonly notificationGatewayService: NotificationGatewayService,
     private readonly usersService: UsersService,
-  ) { }
+  ) {}
 
   // @EventPattern(RABBITMQ_PATTERNS.NOTIFICATION.SEND)
   // async handleNotification(@Payload() payload: notificationProducer.NotificationPayload, @Ctx() context: RmqContext) {
@@ -23,7 +24,6 @@ export class NotificationListenerController {
   //   try {
   //     this.logger.log(`Đã nhận thông báo: ${payload.title}`);
   //     this.logger.log(`Xử lý thông báo cho phòng ban: ${payload.departmentCode}`);
-
 
   //     if (users.length === 0) {
   //       this.logger.warn(`Không tìm thấy người dùng nào cho phòng ban: ${payload.departmentCode}`);
@@ -72,10 +72,12 @@ export class NotificationListenerController {
     @Payload() payload: notificationProducer.NotificationToUserPayload,
     @Ctx() context: RmqContext,
   ) {
-    const channel = context.getChannelRef();
-    const message = context.getMessage();
+    const channel = context.getChannelRef() as Channel;
+    const message = context.getMessage() as ConsumeMessage;
     try {
-      this.logger.log(`Đã gửi thông báo tới người dùng ID: ${payload.userId}, Tiêu đề: ${payload.title}`);
+      this.logger.log(
+        `Đã gửi thông báo tới người dùng ID: ${payload.userId}, Tiêu đề: ${payload.title}`,
+      );
       await this.notificationsService.createNotification({
         title: payload.title,
         message: payload.message,
@@ -84,15 +86,17 @@ export class NotificationListenerController {
         userId: payload.userId,
       });
 
-      await this.notificationGatewayService.sendNotificationToUser(payload.userId, {
+      this.notificationGatewayService.sendNotificationToUser(payload.userId, {
         message: payload.message,
         type: payload.type,
         title: payload.title,
       });
       this.logger.log(`Đã gửi thông báo tới người dùng ID: ${payload.userId}`);
       channel.ack(message);
-    } catch (error) {
-      this.logger.error(`Lỗi gửi thông báo tới người dùng ID: ${payload.userId}, Lỗi: ${error.message}`);
+    } catch (error: any) {
+      this.logger.error(
+        `Lỗi gửi thông báo tới người dùng ID: ${payload.userId}, Lỗi: ${(error as { message: string }).message}`,
+      );
       channel.nack(message, false, true);
     }
   }

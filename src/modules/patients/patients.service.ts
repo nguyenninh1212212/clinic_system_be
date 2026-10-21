@@ -181,7 +181,7 @@ export class PatientsService {
 
     await this.assertNoDuplicate(dto, id);
 
-    await this.patientRepo.update(id, dto as any);
+    await this.patientRepo.update(id, dto);
     await this.cache.invalidateNamespace(NS);
     return this.findById(id);
   }
@@ -192,7 +192,7 @@ export class PatientsService {
 
     await this.assertNoDuplicate(dto, existing.id);
 
-    await this.patientRepo.update(existing.id, dto as any);
+    await this.patientRepo.update(existing.id, dto);
     await this.cache.invalidateNamespace(NS);
     return this.findById(existing.id);
   }
@@ -307,14 +307,14 @@ export class PatientsService {
         );
       }
     }
-    if ((dto as any).insuranceCode) {
+    if (dto.insuranceCode) {
       const dup = await this.patientRepo.findOne({
-        where: { insuranceCode: (dto as any).insuranceCode },
+        where: { insuranceCode: dto.insuranceCode },
         select: { id: true },
       });
       if (dup && dup.id !== excludeId) {
         throw new BadRequestException(
-          `Mã BHYT "${(dto as any).insuranceCode}" đã tồn tại trong hệ thống`,
+          `Mã BHYT "${dto.insuranceCode}" đã tồn tại trong hệ thống`,
         );
       }
     }

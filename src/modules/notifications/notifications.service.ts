@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, ILike, Repository, UpdateResult } from 'typeorm';
-import { Notification } from './entities/notification.entity';
+import { Between, ILike, Repository } from 'typeorm';
 import { NotificationDto, NotificationQueryDto } from './dto/notification.dto';
+import { Notification } from './entities/notification.entity';
 
 @Injectable()
 export class NotificationsService {
@@ -10,7 +10,9 @@ export class NotificationsService {
     @InjectRepository(Notification)
     private readonly notificationRepository: Repository<Notification>,
   ) {}
-  async createNotification(notification: NotificationDto): Promise<Notification> {
+  async createNotification(
+    notification: NotificationDto,
+  ): Promise<Notification> {
     const newNotification = this.notificationRepository.create(notification);
     return this.notificationRepository.save(newNotification);
   }
@@ -19,17 +21,29 @@ export class NotificationsService {
     userId: string,
     query: NotificationQueryDto = new NotificationQueryDto(),
   ): Promise<{ notifications: Notification[]; unRead: number }> {
-    const { page = 1, limit = 5, isRead, type, search, dateFrom, dateTo } = query;
+    const {
+      page = 1,
+      limit = 5,
+      isRead,
+      type,
+      search,
+      dateFrom,
+      dateTo,
+    } = query;
     const skip = (page - 1) * limit;
     const filters = {
       userId,
-      ...(isRead !== undefined && { isRead: isRead === true || isRead === 'true' as any }),
+      ...(isRead !== undefined && {
+        isRead: isRead === true || isRead === ('true' as any),
+      }),
       ...(type && { type }),
       ...(dateFrom || dateTo
         ? {
             createdAt: Between(
               dateFrom ? new Date(dateFrom) : new Date(0),
-              dateTo ? new Date(`${dateTo}T23:59:59.999`) : new Date('9999-12-31'),
+              dateTo
+                ? new Date(`${dateTo}T23:59:59.999`)
+                : new Date('9999-12-31'),
             ),
           }
         : {}),

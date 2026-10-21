@@ -3,7 +3,9 @@ import { Request } from 'express';
 export const getClientIp = (req: Request) => {
   const forwardedFor = req.headers['x-forwarded-for'];
   if (forwardedFor) {
-    const ips = Array.isArray(forwardedFor) ? forwardedFor[0] : forwardedFor.toString();
+    const ips = Array.isArray(forwardedFor)
+      ? forwardedFor[0]
+      : forwardedFor.toString();
     return ips.split(',')[0].trim();
   }
   return (

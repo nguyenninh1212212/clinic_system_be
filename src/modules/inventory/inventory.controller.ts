@@ -16,13 +16,16 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { InventoryService } from './inventory.service';
-import { CreateInventoryDto, InventoryQueryDto } from './dto/create-inventory.dto';
+import {
+  CreateInventoryDto,
+  InventoryQueryDto,
+} from './dto/create-inventory.dto';
 import { UpdateInventoryDto } from './dto/update-inventory.dto';
 
 @ApiTags('Inventory')
 @Controller('inventory')
 export class InventoryController {
-  constructor(private readonly inventoryService: InventoryService) { }
+  constructor(private readonly inventoryService: InventoryService) {}
 
   @Get('charts')
   async getChartData() {
@@ -60,12 +63,21 @@ export class InventoryController {
     },
   })
   @UseInterceptors(FileInterceptor('file'))
-  import(@UploadedFile() file: {readonly buffer: Buffer; readonly originalname: string }) {
+  import(
+    @UploadedFile()
+    file: {
+      readonly buffer: ArrayBuffer;
+      readonly originalname: string;
+    },
+  ) {
     if (!file) {
       throw new BadRequestException('Vui lòng tải lên file Excel');
     }
 
-    return this.inventoryService.importFromExcel(file.buffer, file.originalname);
+    return this.inventoryService.importFromExcel(
+      file.buffer,
+      file.originalname,
+    );
   }
 
   @Get()
@@ -79,7 +91,10 @@ export class InventoryController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateInventoryDto: UpdateInventoryDto) {
+  update(
+    @Param('id') id: string,
+    @Body() updateInventoryDto: UpdateInventoryDto,
+  ) {
     return this.inventoryService.update(id, updateInventoryDto);
   }
 

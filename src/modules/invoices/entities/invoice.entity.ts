@@ -10,7 +10,10 @@ import { BaseEntity } from '../../base/base.entity';
 import { Patient } from '../../patients/entities/patient.entity';
 import { InvoiceItem } from './invoice-item.entity';
 import { Prescription } from '../../prescriptions/entities/prescription.entity';
-import { InvoiceStatus, PurchaseChannel } from '../../../core/enums/commom.enum';
+import {
+  InvoiceStatus,
+  PurchaseChannel,
+} from '../../../core/enums/commom.enum';
 
 @Entity('invoices')
 export class Invoice extends BaseEntity {

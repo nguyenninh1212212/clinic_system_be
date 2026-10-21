@@ -1,4 +1,8 @@
-import { IApiResponse, IPaginatedResult, IPaginationMeta } from './api-response.interface';
+import {
+  IApiResponse,
+  IPaginatedResult,
+  IPaginationMeta,
+} from './api-response.interface';
 
 /**
  * Lớp chuẩn hóa JSON response dùng chung toàn project.
@@ -15,7 +19,9 @@ export class ApiResponse<T = unknown> implements IApiResponse<T> {
   pagination?: IPaginationMeta;
   timestamp: string;
 
-  constructor(partial: Omit<IApiResponse<T>, 'timestamp'> & { timestamp?: string }) {
+  constructor(
+    partial: Omit<IApiResponse<T>, 'timestamp'> & { timestamp?: string },
+  ) {
     this.code = partial.code;
     this.message = partial.message;
     this.data = partial.data;

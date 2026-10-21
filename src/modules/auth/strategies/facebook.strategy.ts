@@ -16,7 +16,11 @@ export class FacebookStrategy extends PassportStrategy(Strategy, 'facebook') {
     });
   }
 
-  async validate(_accessToken: string, _refreshToken: string, profile: Profile): Promise<SocialProfile> {
+  validate(
+    _accessToken: string,
+    _refreshToken: string,
+    profile: Profile,
+  ): SocialProfile {
     const email = profile.emails?.[0]?.value;
     return {
       provider: AuthProvider.FACEBOOK,
@@ -24,6 +28,7 @@ export class FacebookStrategy extends PassportStrategy(Strategy, 'facebook') {
       email: email?.toLowerCase(),
       fullName: profile.displayName || email || profile.id,
       avatar: profile.photos?.[0]?.value,
+
       raw: profile._json,
     };
   }

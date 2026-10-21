@@ -1,26 +1,53 @@
-import { IsEnum, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Max, Min } from 'class-validator';
+import {
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  Min,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { DoctorDegree } from 'src/core/enums/commom.enum';
 
 export class CreateDoctorDto {
   @ApiProperty({ example: 'uuid-user' })
-  @IsNotEmpty() @IsUUID() userId: string;
+  @IsNotEmpty()
+  @IsUUID()
+  userId: string;
 
   @ApiPropertyOptional({ example: 1 })
-  @IsOptional() @Type(() => Number) @IsInt() specialtyId?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  specialtyId?: number;
 
   @ApiProperty({ example: 'BS123456' })
-  @IsNotEmpty() @IsString() licenseNumber: string;
+  @IsNotEmpty()
+  @IsString()
+  licenseNumber: string;
 
-  @ApiPropertyOptional({ example: 'Bác sĩ chuyên khoa tim mạch với 15 năm kinh nghiệm' })
-  @IsOptional() @IsString() bio?: string;
+  @ApiPropertyOptional({
+    example: 'Bác sĩ chuyên khoa tim mạch với 15 năm kinh nghiệm',
+  })
+  @IsOptional()
+  @IsString()
+  bio?: string;
 
   @ApiProperty({ enum: DoctorDegree, example: DoctorDegree.MD })
-  @IsNotEmpty() @IsEnum(DoctorDegree) degree: DoctorDegree;
+  @IsNotEmpty()
+  @IsEnum(DoctorDegree)
+  degree: DoctorDegree;
 
   @ApiPropertyOptional({ example: 5, default: 0 })
-  @IsOptional() @Type(() => Number) @IsInt() @Min(0) @Max(60) yearsOfExperience?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(60)
+  yearsOfExperience?: number;
 }
 
 export class UpdateDoctorDto extends PartialType(CreateDoctorDto) {}

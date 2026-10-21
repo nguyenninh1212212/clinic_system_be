@@ -22,6 +22,7 @@ import {
   UpdateUserPermissionDto,
 } from './dto/user.dto';
 import { UsersService } from './users.service';
+import { JwtPayloadDto } from '../auth/dto/jwt.dto';
 
 @ApiTags('Users')
 @Controller('users')
@@ -30,7 +31,7 @@ export class UsersController {
 
   @Get('me')
   @UseGuards(JwtGuard)
-  async getCurrentUser(@Req() req) {
+  async getCurrentUser(@Req() req: { user: JwtPayloadDto }) {
     return this.usersService.findById(req.user.id);
   }
 
@@ -99,7 +100,7 @@ export class UsersController {
   @UseGuards(JwtGuard)
   async changePasswordByUser(
     @Body() changePasswordDto: ChangePasswordByUserDto,
-    @Req() req,
+    @Req() req: { user: JwtPayloadDto },
   ) {
     return this.usersService.changePasswordByUser(
       req.user.id,

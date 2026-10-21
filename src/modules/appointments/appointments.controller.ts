@@ -1,11 +1,11 @@
 import {
-  Controller,
-  Get,
-  Post,
   Body,
-  Patch,
-  Param,
+  Controller,
   Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -15,22 +15,22 @@ import {
   ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
+import { ApiResponse as AppResponse } from 'src/core/base/api-response';
+import { CurrentUser } from 'src/core/decorators/current-user.decorator';
+import { Roles } from 'src/core/decorators/roles.decorator';
+import { BookingType, UserRole } from 'src/core/enums/commom.enum';
+import { JwtGuard } from 'src/core/guards/jwt.guard';
+import { RolesGuard } from 'src/core/guards/roles.guard';
+import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
+import { RabbitMQService } from 'src/core/rabbitmq/rabbitmq.service';
 import { AppointmentsService } from './appointments.service';
+import { AppointmentChartQueryDto } from './dto/appointment-chart-query.dto';
 import {
   AppointmentQueryDto,
   CreateAppointmentDto,
   UpdateAppointmentDto,
   UpdateAppointmentStatusDto,
 } from './dto/create-appointment.dto';
-import { BookingType, UserRole } from 'src/core/enums/commom.enum';
-import { JwtGuard } from 'src/core/guards/jwt.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
-import { CurrentUser } from 'src/core/decorators/current-user.decorator';
-import { Roles } from 'src/core/decorators/roles.decorator';
-import { ApiResponse as AppResponse } from 'src/core/base/api-response';
-import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
-import { RabbitMQService } from 'src/core/rabbitmq/rabbitmq.service';
-import { AppointmentChartQueryDto } from './dto/appointment-chart-query.dto';
 
 @ApiTags('Appointments')
 @ApiBearerAuth()
@@ -42,51 +42,47 @@ export class AppointmentsController {
     private readonly rabbitMQService: RabbitMQService,
   ) {}
 
-@Post()
-@Roles(
-  UserRole.USER,
-  UserRole.ADMIN,
-  UserRole.SUPER_ADMIN,
-  UserRole.STAFF,
-  UserRole.MANAGER,
-)
-@ApiOperation({
-  summary: "Tạo lịch hẹn (tự đặt hoặc đặt hộ cho người thân)",
-})
-async create(
-  @Body() createAppointmentDto: CreateAppointmentDto,
-  @CurrentUser('id') currentUserId: string,
-  @CurrentUser('role') currentUserRole: UserRole,
-) {
-  const isStaff = [
-    UserRole.STAFF,
+  @Post()
+  @Roles(
+    UserRole.USER,
     UserRole.ADMIN,
     UserRole.SUPER_ADMIN,
+    UserRole.STAFF,
     UserRole.MANAGER,
-  ].includes(currentUserRole);
+  )
+  @ApiOperation({
+    summary: 'Tạo lịch hẹn (tự đặt hoặc đặt hộ cho người thân)',
+  })
+  create(
+    @Body() createAppointmentDto: CreateAppointmentDto,
+    @CurrentUser('id') currentUserId: string,
+    @CurrentUser('role') currentUserRole: UserRole,
+  ) {
+    const isStaff = [
+      UserRole.STAFF,
+      UserRole.ADMIN,
+      UserRole.SUPER_ADMIN,
+      UserRole.MANAGER,
+    ].includes(currentUserRole);
 
-  const bookingType = isStaff
-    ? createAppointmentDto.bookingType ??
-      BookingType.RECEPTION_WALK_IN
-    : BookingType.PROXY_FAMILY;
+    const bookingType = isStaff
+      ? (createAppointmentDto.bookingType ?? BookingType.RECEPTION_WALK_IN)
+      : BookingType.PROXY_FAMILY;
 
-  const payload = {
-    appointmentDto: {
-      ...createAppointmentDto,
-      bookingType,
-    },
-    bookedByUserId: currentUserId,
-  };
+    const payload = {
+      appointmentDto: {
+        ...createAppointmentDto,
+        bookingType,
+      },
+      bookedByUserId: currentUserId,
+    };
 
-  this.rabbitMQService.emit(
-    RABBITMQ_PATTERNS.APPOINTMENT.CREATE,
-    payload,
-  );
+    this.rabbitMQService.emit(RABBITMQ_PATTERNS.APPOINTMENT.CREATE, payload);
 
-  return {
-    message: 'Appointment event submitted',
-  };
-}
+    return {
+      message: 'Appointment event submitted',
+    };
+  }
 
   @Get()
   @Roles(

@@ -1,11 +1,33 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiParam, ApiTags } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseIntPipe,
+  Post,
+  Put,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiParam,
+  ApiTags,
+} from '@nestjs/swagger';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 import { Roles } from 'src/core/decorators/roles.decorator';
 import { UserRole } from 'src/core/enums/commom.enum';
 import { JwtGuard } from 'src/core/guards/jwt.guard';
 import { RolesGuard } from 'src/core/guards/roles.guard';
-import { CreateSpecialtyDto, SpecialtyQueryDto, UpdateSpecialtyDto } from './dto/create-specialty.dto';
+import {
+  CreateSpecialtyDto,
+  SpecialtyQueryDto,
+  UpdateSpecialtyDto,
+} from './dto/create-specialty.dto';
 import { SpecialtiesService } from './specialties.service';
 
 @ApiTags('Specialties')
@@ -19,7 +41,10 @@ export class SpecialtiesController {
   @ApiOperation({ summary: 'Danh sách chuyên khoa (phân trang)' })
   async findAll(@Query() query: SpecialtyQueryDto) {
     const result = await this.specialtiesService.findAll(query);
-    return AppResponse.paginated(result, 'Lấy danh sách chuyên khoa thành công');
+    return AppResponse.paginated(
+      result,
+      'Lấy danh sách chuyên khoa thành công',
+    );
   }
 
   @Get('all')
@@ -50,7 +75,10 @@ export class SpecialtiesController {
   @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
   @ApiParam({ name: 'id', type: Number })
   @ApiOperation({ summary: 'Cập nhật chuyên khoa' })
-  async update(@Param('id', ParseIntPipe) id: number, @Body() dto: UpdateSpecialtyDto) {
+  async update(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateSpecialtyDto,
+  ) {
     const data = await this.specialtiesService.update(id, dto);
     return AppResponse.ok(data, 'Cập nhật chuyên khoa thành công');
   }

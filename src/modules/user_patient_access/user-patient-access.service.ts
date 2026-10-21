@@ -1,20 +1,18 @@
 import {
-  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { ILike } from 'typeorm';
-import { UserPatientAccess } from './entities/user-patient-access.entity';
-import { Patient } from '../patients/entities/patient.entity';
 import { PatientRelationship, UserRole } from 'src/core/enums/commom.enum';
+import { ILike, Repository } from 'typeorm';
+import { Patient } from '../patients/entities/patient.entity';
 import {
   GrantAccessDto,
   MyPatientsQueryDto,
   UpdateAccessDto,
 } from './dto/user-patient-access.dto';
+import { UserPatientAccess } from './entities/user-patient-access.entity';
 
 @Injectable()
 export class UserPatientAccessService {

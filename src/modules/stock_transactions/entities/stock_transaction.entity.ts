@@ -9,8 +9,6 @@ import { BaseEntity } from '../../base/base.entity';
 import { Inventory } from '../../inventory/entities/inventory.entity';
 import { StockTransactionType } from 'src/core/enums/commom.enum';
 
-
-
 @Entity('stock_transactions')
 export class StockTransaction extends BaseEntity {
   @PrimaryGeneratedColumn('increment')
@@ -45,7 +43,11 @@ export class StockTransaction extends BaseEntity {
   })
   quantityAfter: number;
 
-  @Column({ name: 'reference_id', nullable: true, comment: 'PrescriptionItem ID hoặc Purchase Order ID' })
+  @Column({
+    name: 'reference_id',
+    nullable: true,
+    comment: 'PrescriptionItem ID hoặc Purchase Order ID',
+  })
   referenceId: string;
 
   @Column({ type: 'text', nullable: true })

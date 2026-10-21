@@ -15,7 +15,8 @@ function getVnDateAndMinutes(date: Date): { dateKey: string; minutes: number } {
     hour12: false,
   }).formatToParts(date);
 
-  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '0';
+  const get = (type: string) =>
+    parts.find((p) => p.type === type)?.value ?? '0';
   const hour = Number(get('hour') === '24' ? '0' : get('hour'));
   const minute = Number(get('minute'));
 
@@ -71,7 +72,8 @@ export function computeWorkHours(startAt: Date, endAt: Date): number {
   }
 
   const rawHours = diffMs / (1000 * 60 * 60);
-  const lunchHours = getLunchOverlapMs(effectiveStart, endAt) / (1000 * 60 * 60);
+  const lunchHours =
+    getLunchOverlapMs(effectiveStart, endAt) / (1000 * 60 * 60);
   const hours = Math.max(0, rawHours - lunchHours);
   return Math.round(hours * 100) / 100;
 }

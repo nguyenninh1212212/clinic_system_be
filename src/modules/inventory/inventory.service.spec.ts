@@ -53,7 +53,14 @@ describe('InventoryService', () => {
           expiryDate: new Date('2026-12-31'),
           quantity: 20,
           unitCost: 10000,
-          medicine: { name: 'Paracetamol', genericName: 'Paracetamol', unit: 'viên', minStockLevel: 10, registrationNumber: 'REG-001', manufacturer: 'ABC' },
+          medicine: {
+            name: 'Paracetamol',
+            genericName: 'Paracetamol',
+            unit: 'viên',
+            minStockLevel: 10,
+            registrationNumber: 'REG-001',
+            manufacturer: 'ABC',
+          },
         },
       ],
       1,
@@ -66,8 +73,8 @@ describe('InventoryService', () => {
   });
 
   it('should reject empty excel file import', async () => {
-    await expect(service.importFromExcel(Buffer.from('not-a-valid-xlsx'), 'test.txt')).rejects.toThrow(
-      'Chỉ hỗ trợ file Excel có định dạng .xlsx',
-    );
+    await expect(
+      service.importFromExcel(Buffer.from('not-a-valid-xlsx'), 'test.txt'),
+    ).rejects.toThrow('Chỉ hỗ trợ file Excel có định dạng .xlsx');
   });
 });

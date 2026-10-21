@@ -57,9 +57,9 @@ export class AuditLogsService {
         ipAddress: true,
         userAgent: true,
         user: {
-          id:true,
-          fullName:true,
-          email:true,
+          id: true,
+          fullName: true,
+          email: true,
         },
       },
       order: { id: 'DESC' },

@@ -14,7 +14,9 @@ function getRabbitMQUrl(): string {
   return `amqp://${username}:${password}@${host}:${port}${vhost}`;
 }
 
-export function getRabbitMQConsumerConfig(queue: string = RABBITMQ_QUEUES.NOTIFICATION): RmqOptions {
+export function getRabbitMQConsumerConfig(
+  queue: string = RABBITMQ_QUEUES.NOTIFICATION,
+): RmqOptions {
   return {
     transport: Transport.RMQ,
     options: {

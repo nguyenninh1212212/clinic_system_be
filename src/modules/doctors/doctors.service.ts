@@ -25,7 +25,16 @@ export class DoctorsService {
   ) {}
 
   async findAll(query: DoctorQueryDto) {
-    const { page = 1, limit = 10, search, specialtyId, degree, licenseNumber, yearsOfExperience, isActive } = query;
+    const {
+      page = 1,
+      limit = 10,
+      search,
+      specialtyId,
+      degree,
+      licenseNumber,
+      yearsOfExperience,
+      isActive,
+    } = query;
 
     // search theo user.fullName hoặc licenseNumber cần join -> dùng QueryBuilder tối thiểu
     if (search) {
@@ -40,9 +49,18 @@ export class DoctorsService {
       if (specialtyId)
         qb.andWhere('doctor.specialtyId = :specialtyId', { specialtyId });
       if (degree) qb.andWhere('doctor.degree = :degree', { degree });
-      if (licenseNumber) qb.andWhere('doctor.licenseNumber ILIKE :licenseNumber', { licenseNumber: `%${licenseNumber}%` });
-      if (yearsOfExperience !== undefined) qb.andWhere('doctor.yearsOfExperience = :yearsOfExperience', { yearsOfExperience });
-      if (isActive !== undefined) qb.andWhere('user.isActive = :isActive', { isActive: isActive === true || isActive === 'true' as any });
+      if (licenseNumber)
+        qb.andWhere('doctor.licenseNumber ILIKE :licenseNumber', {
+          licenseNumber: `%${licenseNumber}%`,
+        });
+      if (yearsOfExperience !== undefined)
+        qb.andWhere('doctor.yearsOfExperience = :yearsOfExperience', {
+          yearsOfExperience,
+        });
+      if (isActive !== undefined)
+        qb.andWhere('user.isActive = :isActive', {
+          isActive: isActive === true || isActive === ('true' as any),
+        });
       const total = await qb.getCount();
       const data = await qb
         .orderBy('user.fullName', 'ASC')
@@ -64,8 +82,12 @@ export class DoctorsService {
     if (specialtyId) where.specialtyId = specialtyId;
     if (degree) where.degree = degree;
     if (licenseNumber) where.licenseNumber = ILike(`%${licenseNumber}%`);
-    if (yearsOfExperience !== undefined) where.yearsOfExperience = yearsOfExperience;
-    if (isActive !== undefined) where.user = { isActive: isActive === true || isActive === 'true' as any };
+    if (yearsOfExperience !== undefined)
+      where.yearsOfExperience = yearsOfExperience;
+    if (isActive !== undefined)
+      where.user = {
+        isActive: isActive === true || isActive === ('true' as any),
+      };
 
     const [data, total] = await this.doctorRepo.findAndCount({
       where,
@@ -143,7 +165,7 @@ export class DoctorsService {
           `Số chứng chỉ hành nghề "${dto.licenseNumber}" đã tồn tại`,
         );
     }
-    await this.doctorRepo.update(id, dto as any);
+    await this.doctorRepo.update(id, dto);
     return this.findById(id);
   }
 

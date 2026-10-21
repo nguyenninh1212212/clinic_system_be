@@ -13,7 +13,6 @@ import { Specialty } from '../../specialties/entities/specialty.entity';
 import { Appointment } from '../../appointments/entities/appointment.entity';
 import { DoctorDegree } from 'src/core/enums/commom.enum';
 
-
 @Entity('doctors')
 export class Doctor extends BaseEntity {
   @PrimaryGeneratedColumn('uuid')

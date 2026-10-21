@@ -26,6 +26,8 @@ async function bootstrap() {
     credentials: true,
   });
   await app.listen(process.env.PORT ?? 8000);
-  console.log(`API running at http://localhost:${process.env.PORT}`);
 }
-bootstrap();
+bootstrap().catch((error: unknown) => {
+  console.error('Khởi động ứng dụng thất bại:', error);
+  process.exitCode = 1;
+});

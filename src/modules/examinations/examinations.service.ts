@@ -4,7 +4,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, FindOptionsWhere, ILike, IsNull, Not, Repository } from 'typeorm';
+import {
+  Between,
+  FindOptionsWhere,
+  ILike,
+  IsNull,
+  Not,
+  Repository,
+} from 'typeorm';
 import { Examination } from './entities/examination.entity';
 import {
   CreateExaminationDto,
@@ -12,17 +19,30 @@ import {
   UpdateExaminationDto,
 } from './dto/create-examination.dto';
 import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
-import { fillDailyChart, resolveChartDateRange } from 'src/core/utils/chart.utils';
+import {
+  fillDailyChart,
+  resolveChartDateRange,
+} from 'src/core/utils/chart.utils';
 
 @Injectable()
 export class ExaminationsService {
   constructor(
     @InjectRepository(Examination)
     private readonly examinationRepo: Repository<Examination>,
-  ) { }
+  ) {}
 
   async findAll(query: QueryExaminationDto) {
-    const { doctorId, appointmentId, icd10Code, diagnosis, dateFrom, dateTo, limit, page, isExist } = query
+    const {
+      doctorId,
+      appointmentId,
+      icd10Code,
+      diagnosis,
+      dateFrom,
+      dateTo,
+      limit,
+      page,
+      isExist,
+    } = query;
     const pageNumber = Number(page);
     const limitNumber = Number(limit);
     const where: FindOptionsWhere<Examination> = {
@@ -32,18 +52,20 @@ export class ExaminationsService {
       ...(diagnosis ? { diagnosis: ILike(`%${diagnosis}%`) } : {}),
       ...(dateFrom || dateTo
         ? {
-          examinedAt: Between(
-            dateFrom ? new Date(dateFrom) : new Date(0),
-            dateTo ? new Date(`${dateTo}T23:59:59.999`) : new Date('9999-12-31'),
-          ),
-        }
+            examinedAt: Between(
+              dateFrom ? new Date(dateFrom) : new Date(0),
+              dateTo
+                ? new Date(`${dateTo}T23:59:59.999`)
+                : new Date('9999-12-31'),
+            ),
+          }
         : {}),
       ...(isExist !== undefined
         ? {
-          prescription: {
-            examinationId:isExist =='true'  ? Not(IsNull()) : IsNull()
-          },
-        }
+            prescription: {
+              examinationId: isExist == 'true' ? Not(IsNull()) : IsNull(),
+            },
+          }
         : {}),
     };
     const [data, total] = await this.examinationRepo.findAndCount({
@@ -172,8 +194,8 @@ export class ExaminationsService {
           user: true,
         },
         prescription: {
-          items: true
-        }
+          items: true,
+        },
       },
 
       select: {
@@ -222,7 +244,7 @@ export class ExaminationsService {
           issuedAt: true,
           validUntil: true,
           pharmacyStatus: true,
-          items: true
+          items: true,
         },
       },
     });
@@ -263,7 +285,7 @@ export class ExaminationsService {
     const existing = await this.examinationRepo.findOne({ where: { id } });
     if (!existing)
       throw new NotFoundException(`Không tìm thấy phiếu khám ID: ${id}`);
-    await this.examinationRepo.update(id, dto as any);
+    await this.examinationRepo.update(id, dto);
     return this.findById(id);
   }
 

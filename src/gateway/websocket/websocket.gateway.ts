@@ -1,4 +1,3 @@
-
 import {
   WebSocketGateway,
   WebSocketServer,
@@ -21,10 +20,7 @@ import { JwtPayloadDto } from 'src/modules/auth/dto/jwt.dto';
   },
 })
 export class AppWebSocketGateway
-  implements
-    OnGatewayInit,
-    OnGatewayConnection,
-    OnGatewayDisconnect
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
 {
   @WebSocketServer()
   server: Server;
@@ -46,16 +42,13 @@ export class AppWebSocketGateway
       /(?:^|;\s*)accessToken=([^;]+)/,
     )?.[1];
 
-    const authorization =
-      client.handshake.headers.authorization;
+    const authorization = client.handshake.headers.authorization;
 
     const token =
       client.handshake.auth?.token ||
       authorization?.split(' ')[1] ||
       (client.handshake.query?.token as string | undefined) ||
-      (cookieToken
-        ? decodeURIComponent(cookieToken)
-        : undefined);
+      (cookieToken ? decodeURIComponent(cookieToken) : undefined);
 
     return typeof token === 'string' ? token : undefined;
   }
@@ -72,8 +65,7 @@ export class AppWebSocketGateway
         return;
       }
 
-      const payload =
-        this.jwtService.verify<JwtPayloadDto>(token);
+      const payload = this.jwtService.verify<JwtPayloadDto>(token);
 
       if (!payload?.id) {
         client.emit('error', {
@@ -83,27 +75,17 @@ export class AppWebSocketGateway
         return;
       }
 
-      // Lưu thông tin đã xác thực để các handler khác có thể dùng.
-      client.data.user = payload;
+      (client.data as { user: any }).user = payload;
 
-      await this.websocketService.joinUserRoom(
-        client,
-        String(payload.id),
-      );
+      await this.websocketService.joinUserRoom(client, String(payload.id));
 
-      const departmentCode =
-        payload.department?.departmentCode;
+      const departmentCode = payload.department?.departmentCode;
 
       if (departmentCode) {
-        await this.websocketService.joinDepartmentRoom(
-          client,
-          departmentCode,
-        );
+        await this.websocketService.joinDepartmentRoom(client, departmentCode);
       }
 
-      console.log(
-        `WebSocket connected: ${client.id}, user: ${payload.id}`,
-      );
+      console.log(`WebSocket connected: ${client.id}, user: ${payload.id}`);
     } catch (error) {
       console.error(
         'WebSocket authentication failed:',

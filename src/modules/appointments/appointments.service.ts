@@ -4,22 +4,22 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import dayjs from 'dayjs';
+import { AppointmentStatus, BookingType } from 'src/core/enums/commom.enum';
+import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
+import { RabbitMQService } from 'src/core/rabbitmq/rabbitmq.service';
+import { AppointmentsService as AppointmentsServiceGateway } from 'src/gateway/appointments/appointments.service';
 import { Between, FindOptionsWhere, ILike, Repository } from 'typeorm';
-import { Appointment } from './entities/appointment.entity';
+import { DoctorShift } from '../doctors/entities/doctor-shift.entity';
+import { ExaminationsService } from '../examinations/examinations.service';
+import { AppointmentChartQueryDto } from './dto/appointment-chart-query.dto';
 import {
   AppointmentQueryDto,
   CreateAppointmentDto,
   UpdateAppointmentDto,
   UpdateAppointmentStatusDto,
 } from './dto/create-appointment.dto';
-import { AppointmentStatus, BookingType } from 'src/core/enums/commom.enum';
-import { ExaminationsService } from '../examinations/examinations.service';
-import { DoctorShift } from '../doctors/entities/doctor-shift.entity';
-import dayjs from 'dayjs';
-import { AppointmentsService as AppointmentsServiceGateway } from 'src/gateway/appointments/appointments.service';
-import { RabbitMQService } from 'src/core/rabbitmq/rabbitmq.service';
-import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
-import { AppointmentChartQueryDto } from './dto/appointment-chart-query.dto';
+import { Appointment } from './entities/appointment.entity';
 
 const VALID_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   [AppointmentStatus.PENDING]: [
@@ -70,12 +70,13 @@ export class AppointmentsService {
     } = query;
 
     const where: FindOptionsWhere<Appointment> = {
-      ...(licenseNumber ? {doctor :{licenseNumber}}:{}),
-      ...(yearsOfExperience ? {doctor :{yearsOfExperience}}:{}),
+      ...(licenseNumber ? { doctor: { licenseNumber } } : {}),
+      ...(yearsOfExperience ? { doctor: { yearsOfExperience } } : {}),
     };
 
-    if (fullName) where.patient = { fullName:ILike(`${fullName}`) };
-    if (doctorName) where.doctor = { user: { fullName: ILike(`${doctorName}`) } };
+    if (fullName) where.patient = { fullName: ILike(`${fullName}`) };
+    if (doctorName)
+      where.doctor = { user: { fullName: ILike(`${doctorName}`) } };
     if (status) where.status = status;
     if (bookedByUserId) where.bookedByUserId = bookedByUserId;
 
@@ -323,14 +324,14 @@ export class AppointmentsService {
       dateFrom,
       doctorName,
       fullName,
-      licenseNumber,
-      yearsOfExperience,
       dateTo,
     } = query;
     const where: FindOptionsWhere<Appointment> = {
       bookedByUserId,
-      ...(doctorName ? { doctor: { user: { fullName: ILike(`%${doctorName}%`)} } } : {}),
-     ...(fullName ? { patient: { fullName: ILike(`%${fullName}%`) } } : {}),
+      ...(doctorName
+        ? { doctor: { user: { fullName: ILike(`%${doctorName}%`) } } }
+        : {}),
+      ...(fullName ? { patient: { fullName: ILike(`%${fullName}%`) } } : {}),
     };
     if (status) where.status = status;
     if (date) {
@@ -398,7 +399,7 @@ export class AppointmentsService {
       ...dto,
       ...(dto.appointmentDate ? { appointmentDate } : {}),
     };
-    await this.appointmentRepo.update(id, updateData as any);
+    await this.appointmentRepo.update(id, updateData);
     if (dto.appointmentDate) {
       this.scheduleAutoCancel(id, appointmentDate);
     }

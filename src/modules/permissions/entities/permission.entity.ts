@@ -1,9 +1,9 @@
-import { PermissionAction, ResourceType } from "src/core/enums/commom.enum";
-import { User } from "src/modules/users/entities/user.entity";
-import { BaseEntity } from "../../base/base.entity";
-import { Entity, PrimaryGeneratedColumn, Column, ManyToMany } from "typeorm";
+import { PermissionAction, ResourceType } from 'src/core/enums/commom.enum';
+import { User } from 'src/modules/users/entities/user.entity';
+import { BaseEntity } from '../../base/base.entity';
+import { Entity, PrimaryGeneratedColumn, Column, ManyToMany } from 'typeorm';
 
-export { PermissionAction, ResourceType } from "src/core/enums/commom.enum";
+export { PermissionAction, ResourceType } from 'src/core/enums/commom.enum';
 
 @Entity('permissions')
 export class Permission extends BaseEntity {
@@ -11,7 +11,7 @@ export class Permission extends BaseEntity {
   id: number;
 
   @Column({ name: 'permission_code', unique: true })
-  permissionCode: string; 
+  permissionCode: string;
 
   @Column({ name: 'permission_name' })
   permissionName: string; // Tên quyền

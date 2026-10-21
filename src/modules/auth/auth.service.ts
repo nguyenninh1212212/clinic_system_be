@@ -13,6 +13,7 @@ import { Constants, Error } from 'src/constants/common.constants';
 import { RedisService } from 'src/core/cache/redis-cache.service';
 import { AuthProvider } from 'src/core/enums/commom.enum';
 import { LoggerService } from 'src/core/logger/logger.service';
+import { v4 as uuidv4 } from 'uuid';
 import { User } from '../users/entities/user.entity';
 import { IUser } from '../users/interfaces/user.interface';
 import { UsersService } from '../users/users.service';
@@ -21,6 +22,15 @@ import { LoginResponseDto } from './dto/login.dto';
 import { RegisterDto } from './dto/social-login.dto';
 import { SocialAuthService, SocialProfile } from './social-auth.service';
 
+interface JwtPayload {
+  sub: string;
+  id: string;
+  email: string;
+  role: string;
+  iat?: number;
+  exp?: number;
+  sessionId: string;
+}
 @Injectable()
 export class AuthService {
   constructor(
@@ -59,7 +69,7 @@ export class AuthService {
       this.loggerService.log('Đăng nhập', 'AuthService', {
         email,
         ipAddress,
-        userAgent: userAgent?.substring(0, 100),
+        userAgent: (userAgent as string)?.substring(0, 100),
         deviceInfo,
       });
       if (!user) {
@@ -85,7 +95,11 @@ export class AuthService {
         user.password,
       );
       if (!passwordValid) {
-        await this.handleFailedLoginAttempt(email, user.id, ipAddress);
+        await this.handleFailedLoginAttempt(
+          email,
+          user.id,
+          ipAddress as string,
+        );
         throw new UnauthorizedException(
           'Email, số điện thoại hoặc mật khẩu không hợp lệ',
         );
@@ -99,7 +113,11 @@ export class AuthService {
         throw new ForbiddenException(Error.FORBIDDEN);
       }
 
-      return this.issueUserSession(user, ipAddress, userAgent);
+      return this.issueUserSession(
+        user,
+        ipAddress as string,
+        userAgent as string,
+      );
     } catch (error: any) {
       if (
         error instanceof NotFoundException ||
@@ -113,6 +131,7 @@ export class AuthService {
       this.loggerService.logAuthError('Lỗi đăng nhập', 'login', {
         email,
         ipAddress,
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
         error: error.message,
       });
       throw new InternalServerErrorException(Error.SOMETHING_WENT_WRONG);
@@ -207,12 +226,23 @@ export class AuthService {
   /** Creates or links the local user after Passport verified the OAuth profile. */
   async loginWithSocialProfile(
     profile: SocialProfile,
-    { ipAddress, deviceInfo, userAgent }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
+    {
+      ipAddress,
+      deviceInfo,
+      userAgent,
+    }: { ipAddress?: string; deviceInfo?: string; userAgent?: string },
   ): Promise<LoginResponseDto> {
-    this.loggerService.log(`Đăng nhập ${profile.provider}`, 'AuthService', { ipAddress, deviceInfo });
+    this.loggerService.log(`Đăng nhập ${profile.provider}`, 'AuthService', {
+      ipAddress,
+      deviceInfo,
+    });
     const user = await this.usersService.findOrCreateSocialUser(profile);
     if (!user.isActive) {
-      this.loggerService.logAuthError('User không hoạt động', 'loginWithSocialProfile', { userId: user.id, email: user.email });
+      this.loggerService.logAuthError(
+        'User không hoạt động',
+        'loginWithSocialProfile',
+        { userId: user.id, email: user.email },
+      );
       throw new ForbiddenException(Error.FORBIDDEN);
     }
     return this.issueUserSession(user, ipAddress, userAgent);
@@ -288,10 +318,8 @@ export class AuthService {
     userAgent?: string,
   ): Promise<LoginResponseDto> {
     const sessionID = this.generateSessionID();
-    const [token, refreshToken] = await Promise.all([
-      this.handleGenerateToken(user, sessionID),
-      this.handleGenerateRefreshToken(user, sessionID),
-    ]);
+    const token = this.handleGenerateToken(user, sessionID);
+    const refreshToken = this.handleGenerateRefreshToken(user, sessionID);
 
     const cacheTTL = 7 * 24 * 60 * 60;
     await Promise.all([
@@ -318,7 +346,6 @@ export class AuthService {
   }
 
   private generateSessionID(): string {
-    const { v4: uuidv4 } = require('uuid');
     return uuidv4();
   }
 
@@ -367,7 +394,7 @@ export class AuthService {
       return { attempts: 0, lastAttempt: new Date().toISOString() };
     }
     try {
-      return JSON.parse(cached);
+      return JSON.parse(cached) as { attempts: number; lastAttempt: string };
     } catch {
       return { attempts: 0, lastAttempt: new Date().toISOString() };
     }
@@ -375,8 +402,8 @@ export class AuthService {
 
   private buildLoginResponse(
     user: User,
-    token: any,
-    refreshToken: any,
+    token: { access_token: string },
+    refreshToken: { refresh_token: string },
   ): LoginResponseDto {
     return {
       accessToken: token.access_token,
@@ -386,14 +413,11 @@ export class AuthService {
         email: user.email,
         role: user.role,
         fullName: user.fullName,
-        department: (user as any).department
-          ? { departmentCode: (user as any).department.departmentCode }
-          : null,
       },
     };
   }
 
-  private async handleGenerateToken(user: IUser, sessionId: string) {
+  private handleGenerateToken(user: IUser, sessionId: string) {
     const token = this.jwtService.sign(
       {
         id: user.id,
@@ -406,14 +430,14 @@ export class AuthService {
               departmentCode: user.department.departmentCode,
             }
           : null,
-          phone:user.phone
+        phone: user.phone,
       },
       { secret: process.env.JWT_SECRET, expiresIn: '30m' },
     );
     return { access_token: token };
   }
 
-  private async handleGenerateRefreshToken(user: IUser, sessionId: string) {
+  private handleGenerateRefreshToken(user: IUser, sessionId: string) {
     const refreshToken = this.jwtService.sign(
       { id: user.id, sessionId: sessionId },
       { secret: process.env.JWT_SECRET, expiresIn: '7d' },
@@ -430,9 +454,12 @@ export class AuthService {
 
   async logout(refreshToken: string): Promise<void> {
     try {
-      const payload = await this.jwtService.verifyAsync(refreshToken, {
-        secret: process.env.JWT_SECRET,
-      });
+      const payload: JwtPayload = await this.jwtService.verifyAsync(
+        refreshToken,
+        {
+          secret: process.env.JWT_SECRET,
+        },
+      );
       this.loggerService.log('Đăng xuất', 'AuthService', {
         userId: payload.id,
       });
@@ -446,15 +473,15 @@ export class AuthService {
         this.redisService.del(`user_session:${payload.id}`),
       ]);
       this.loggerService.logUserLogout(payload.id, payload.email);
-    } catch (error) {
-      throw new BadRequestException(Error.SOMETHING_WENT_WRONG);
+    } catch (err: any) {
+      throw new BadRequestException(Error.SOMETHING_WENT_WRONG + err);
     }
   }
   async refreshToken(refreshToken: string): Promise<RefreshTokenResponseDto> {
     try {
       this.loggerService.log('Token refresh attempt', 'AuthService');
 
-      const payload = this.jwtService.verify(refreshToken, {
+      const payload: JwtPayload = this.jwtService.verify(refreshToken, {
         secret: process.env.JWT_SECRET,
       });
       const isActive = await this.redisService.get(`user_active:${payload.id}`);
@@ -503,7 +530,7 @@ export class AuthService {
         );
         throw new UnauthorizedException(Error.INVALID_TOKEN);
       }
-      const newToken = await this.handleGenerateToken(user, payload.sessionId);
+      const newToken = this.handleGenerateToken(user, payload.sessionId);
 
       this.loggerService.logTokenRefresh(user.id);
 
@@ -517,8 +544,9 @@ export class AuthService {
       ) {
         throw error;
       }
+      const err = error as { message: string };
       this.loggerService.logAuthError('Lỗi token refresh', 'refreshToken', {
-        error: error.message,
+        error: err.message,
       });
       throw new UnauthorizedException(Error.INVALID_TOKEN);
     }

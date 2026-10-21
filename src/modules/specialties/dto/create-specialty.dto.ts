@@ -1,15 +1,21 @@
-import { IsDateString, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional, PartialType } from '@nestjs/swagger';
+import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 export class CreateSpecialtyDto {
   @ApiProperty({ example: 'Tim mạch' })
-  @IsNotEmpty() @IsString() name: string;
+  @IsNotEmpty()
+  @IsString()
+  name: string;
 
   @ApiPropertyOptional({ example: 'Chuyên khoa điều trị các bệnh tim mạch' })
-  @IsOptional() @IsString() description?: string;
+  @IsOptional()
+  @IsString()
+  description?: string;
 
   @ApiPropertyOptional({ example: 'https://cdn.example.com/heart.svg' })
-  @IsOptional() @IsString() iconUrl?: string;
+  @IsOptional()
+  @IsString()
+  iconUrl?: string;
 }
 
 export class UpdateSpecialtyDto extends PartialType(CreateSpecialtyDto) {}

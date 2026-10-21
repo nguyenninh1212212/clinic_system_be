@@ -5,7 +5,11 @@ import { UserRole } from '../../core/enums/commom.enum';
 import { User } from '../users/entities/user.entity';
 import { UsersService } from '../users/users.service';
 import { CreatePermissionDto, PermissionQueryDto } from './dto/permission.dto';
-import { Permission, PermissionAction, ResourceType } from './entities/permission.entity';
+import {
+  Permission,
+  PermissionAction,
+  ResourceType,
+} from './entities/permission.entity';
 
 @Injectable()
 export class PermissionService {
@@ -15,7 +19,11 @@ export class PermissionService {
     private readonly userService: UsersService,
   ) {}
 
-  async checkUserPermission(userId: string, action: PermissionAction, resource: ResourceType): Promise<boolean> {
+  async checkUserPermission(
+    userId: string,
+    action: PermissionAction,
+    resource: ResourceType,
+  ): Promise<boolean> {
     const user = await this.userService.getUserWithPermissions(userId);
     if (!user) {
       return false;
@@ -24,9 +32,13 @@ export class PermissionService {
     if (user.role === UserRole.SUPER_ADMIN || user.role === UserRole.ADMIN) {
       return true;
     }
-    const userPermissions = await this.getUserAllPermissions(user);
+    const userPermissions = this.getUserAllPermissions(user);
     const hasPermission = userPermissions.some((permission) => {
-      return permission.action === action && permission.resource === resource && permission.isActive;
+      return (
+        permission.action === action &&
+        permission.resource === resource &&
+        permission.isActive
+      );
     });
 
     return hasPermission;
@@ -36,11 +48,26 @@ export class PermissionService {
     const permissions = await this.permissionRepository.find({
       where: query.search
         ? [
-            { ...(query.resource && { resource: query.resource }), ...(query.action && { action: query.action }), permissionCode: ILike(`%${query.search}%`) },
-            { ...(query.resource && { resource: query.resource }), ...(query.action && { action: query.action }), permissionName: ILike(`%${query.search}%`) },
-            { ...(query.resource && { resource: query.resource }), ...(query.action && { action: query.action }), description: ILike(`%${query.search}%`) },
+            {
+              ...(query.resource && { resource: query.resource }),
+              ...(query.action && { action: query.action }),
+              permissionCode: ILike(`%${query.search}%`),
+            },
+            {
+              ...(query.resource && { resource: query.resource }),
+              ...(query.action && { action: query.action }),
+              permissionName: ILike(`%${query.search}%`),
+            },
+            {
+              ...(query.resource && { resource: query.resource }),
+              ...(query.action && { action: query.action }),
+              description: ILike(`%${query.search}%`),
+            },
           ]
-        : { ...(query.resource && { resource: query.resource }), ...(query.action && { action: query.action }) },
+        : {
+            ...(query.resource && { resource: query.resource }),
+            ...(query.action && { action: query.action }),
+          },
       select: {
         id: true,
         permissionCode: true,
@@ -96,7 +123,7 @@ export class PermissionService {
     return this.userService.getUserWithPermissions(userId);
   }
 
-  private async getUserAllPermissions(user: User): Promise<Permission[]> {
+  private getUserAllPermissions(user: User) {
     const permissions: Permission[] = [];
     if (user.permissions) {
       permissions.push(...user.permissions);
@@ -116,8 +143,8 @@ export class PermissionService {
       permissionCode: body.permissionCode,
       permissionName: body.permissionName,
       description: body.description,
-      action: body.action as PermissionAction,
-      resource: body.resource as ResourceType,
+      action: body.action,
+      resource: body.resource,
     });
     const res = await this.permissionRepository.save(permission);
     return {
@@ -134,15 +161,17 @@ export class PermissionService {
     };
   }
   async updatePermission(id: number, body: CreatePermissionDto) {
-    const permission = await this.permissionRepository.findOne({ where: { id } });
+    const permission = await this.permissionRepository.findOne({
+      where: { id },
+    });
     if (!permission) {
       throw new Error('Không tìm thấy quyền');
     }
     permission.permissionCode = body.permissionCode;
     permission.permissionName = body.permissionName;
     permission.description = body.description || '';
-    permission.action = body.action as PermissionAction;
-    permission.resource = body.resource as ResourceType;
+    permission.action = body.action;
+    permission.resource = body.resource;
     const res = await this.permissionRepository.save(permission);
     return {
       key: res.resource,
@@ -158,7 +187,9 @@ export class PermissionService {
     };
   }
   async deletePermission(id: number) {
-    const permission = await this.permissionRepository.findOne({ where: { id } });
+    const permission = await this.permissionRepository.findOne({
+      where: { id },
+    });
     if (!permission) {
       throw new Error('Không tìm thấy quyền');
     }

@@ -1,8 +1,9 @@
 import { Controller } from '@nestjs/common';
 import { Ctx, EventPattern, Payload, RmqContext } from '@nestjs/microservices';
 import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
-import { CreateAppointmentDto } from './dto/create-appointment.dto';
 import { AppointmentsService } from './appointments.service';
+import { CreateAppointmentDto } from './dto/create-appointment.dto';
+import { Channel, ConsumeMessage } from 'amqplib';
 
 @Controller()
 export class AppointmentsConsumer {
@@ -13,16 +14,16 @@ export class AppointmentsConsumer {
     @Payload()
     payload: {
       appointmentDto: CreateAppointmentDto;
-      bookedByUserId: string ;
+      bookedByUserId: string;
     },
     @Ctx() context: RmqContext,
   ) {
-    const channel = context.getChannelRef();
-    const message = context.getMessage();
+    const channel = context.getChannelRef() as Channel;
+    const message = context.getMessage() as ConsumeMessage;
     try {
       const data = await this.appointmentsService.create(
         payload.appointmentDto,
-        payload.bookedByUserId!,
+        payload.bookedByUserId,
       );
 
       channel.ack(message);
@@ -39,8 +40,8 @@ export class AppointmentsConsumer {
     payload: { appointmentId: string; expectedAppointmentDate: string },
     @Ctx() context: RmqContext,
   ) {
-    const channel = context.getChannelRef();
-    const message = context.getMessage();
+    const channel = context.getChannelRef() as Channel;
+    const message = context.getMessage() as ConsumeMessage;
 
     try {
       await this.appointmentsService.autoCancelExpired(

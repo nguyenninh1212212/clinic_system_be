@@ -6,7 +6,9 @@ import type { RedisClientType } from 'redis';
 export class RedisService implements OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
 
-  constructor(@Inject('REDIS_CLIENT') private readonly client: RedisClientType) {}
+  constructor(
+    @Inject('REDIS_CLIENT') private readonly client: RedisClientType,
+  ) {}
 
   async onModuleDestroy() {
     await this.client.disconnect();

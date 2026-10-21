@@ -1,11 +1,8 @@
-import { BaseEntity } from 'src/modules/base/base.entity';
 import { User } from 'src/modules/users/entities/user.entity';
 import {
   Column,
-  CreateDateColumn,
   Entity,
   JoinColumn,
-  ManyToOne,
   OneToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';

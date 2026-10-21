@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-argument, @typescript-eslint/require-await -- Test doubles and legacy SQL fixtures deliberately exercise untyped boundaries. */
+/* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return, @typescript-eslint/no-unsafe-argument, @typescript-eslint/require-await -- Test doubles and legacy SQL fixtures deliberately exercise untyped boundaries. */
 import { DataSource } from 'typeorm';
 import { createHmac, randomUUID } from 'crypto';
 import { EventEmitter } from 'events';
@@ -112,7 +112,7 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
       noDoctor: jest.fn(async () => {}),
       patient: jest.fn(async () => {}),
       invoice: jest.fn(async () => {}),
-    } as unknown as CommerceAccessService;
+    };
     const stock = new StockReservationsService();
     provider = new ZaloPayProvider(
       new ConfigService({
@@ -222,7 +222,7 @@ suite('Prescription payments on PostgreSQL (isolated schema)', () => {
       {
         ...access,
         allowed: async () => false,
-      } as unknown as CommerceAccessService,
+      },
       new StockReservationsService(),
     );
     const query = Object.assign(new CommerceQueryDto(), {

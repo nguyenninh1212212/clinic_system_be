@@ -16,10 +16,10 @@ import { ApiBody, ApiConsumes } from '@nestjs/swagger';
 import { MedicinesService } from './medicines.service';
 import { CreateMedicineDto, MedicineQueryDto } from './dto/create-medicine.dto';
 import { UpdateMedicineDto } from './dto/update-medicine.dto';
-
+import { File } from 'buffer';
 @Controller('medicines')
 export class MedicinesController {
-  constructor(private readonly medicinesService: MedicinesService) { }
+  constructor(private readonly medicinesService: MedicinesService) {}
 
   @Post()
   create(@Body() createMedicineDto: CreateMedicineDto) {
@@ -36,12 +36,15 @@ export class MedicinesController {
     },
   })
   @UseInterceptors(FileInterceptor('file'))
-  import(@UploadedFile() file: Express.Multer.File) {
+  import(@UploadedFile() file: { buffer: ArrayBuffer; originalname: string }) {
     if (!file) {
       throw new BadRequestException('Vui lòng tải lên file Excel');
     }
 
-    return this.medicinesService.importFromExcel(file.buffer, file.originalname);
+    return this.medicinesService.importFromExcel(
+      file.buffer,
+      file.originalname,
+    );
   }
 
   @Get()
@@ -55,7 +58,10 @@ export class MedicinesController {
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() updateMedicineDto: UpdateMedicineDto) {
+  update(
+    @Param('id') id: string,
+    @Body() updateMedicineDto: UpdateMedicineDto,
+  ) {
     return this.medicinesService.update(id, updateMedicineDto);
   }
 

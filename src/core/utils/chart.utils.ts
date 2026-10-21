@@ -9,7 +9,8 @@ export function resolveChartDateRange(query: ChartQueryDto) {
     month: '2-digit',
     day: '2-digit',
   }).formatToParts(new Date());
-  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '';
+  const get = (type: string) =>
+    parts.find((part) => part.type === type)?.value ?? '';
   const today = `${get('year')}-${get('month')}-${get('day')}`;
   const dateFrom = query.dateFrom ?? `${today.slice(0, 7)}-01`;
   const dateTo = query.dateTo ?? today;

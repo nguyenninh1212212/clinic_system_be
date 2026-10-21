@@ -98,7 +98,7 @@ export class InvoicesController {
   })
   @UseInterceptors(FileInterceptor('file'))
   async import(
-    @UploadedFile() file: { buffer: Buffer; originalname: string },
+    @UploadedFile() file: { buffer: ArrayBuffer; originalname: string },
     @CurrentUser() actor: CommerceActor,
   ) {
     await this.access.require(actor, 'INVOICE', 'IMPORT');

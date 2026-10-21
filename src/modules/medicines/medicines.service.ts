@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Workbook, Row } from 'exceljs';
+import { Workbook, Row, CellValue } from 'exceljs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 
@@ -184,14 +184,14 @@ export class MedicinesService {
     return this.findById(saved.id);
   }
 
-  async importFromExcel(buffer: Buffer, fileName: string) {
+  async importFromExcel(buffer: ArrayBuffer, fileName: string) {
     if (!/\.xlsx$/i.test(fileName)) {
       throw new BadRequestException('Chỉ hỗ trợ file Excel có định dạng .xlsx');
     }
 
     const workbook = new Workbook();
     try {
-      await workbook.xlsx.load(buffer as any);
+      await workbook.xlsx.load(buffer);
     } catch {
       throw new BadRequestException(
         'File Excel không hợp lệ hoặc không thể đọc được',
@@ -313,7 +313,14 @@ export class MedicinesService {
     const headers = new Map<string, number>();
 
     row.eachCell((cell, colNumber) => {
-      const key = String(cell.value ?? '')
+      const value = cell.value;
+      const text =
+        value == null
+          ? ''
+          : typeof value === 'object'
+            ? JSON.stringify(value)
+            : String(value);
+      const key = text
         .trim()
         .toLocaleLowerCase()
         .normalize('NFD')
@@ -391,10 +398,19 @@ export class MedicinesService {
 
   private normalizeExcelText(value: unknown): string {
     if (value === null || value === undefined) return '';
-    const text =
+    const result =
       typeof value === 'object' && value !== null && 'result' in value
-        ? String(value.result)
-        : String(value);
+        ? value.result
+        : value;
+
+    const text =
+      result == null
+        ? ''
+        : typeof result === 'string'
+          ? result
+          : typeof result === 'number' || typeof result === 'boolean'
+            ? String(result)
+            : (JSON.stringify(result) ?? '');
     return text
       .trim()
       .normalize('NFD')
@@ -405,20 +421,39 @@ export class MedicinesService {
       .toLowerCase();
   }
 
-  private readExcelCellValue(value: unknown): string {
-    if (value === null || value === undefined) return '';
-    if (typeof value === 'object' && value !== null && 'result' in value) {
-      return String(value.result).trim();
+  private readExcelCellValue(value: CellValue): string {
+    if (value == null) return '';
+
+    if (typeof value === 'string') return value.trim();
+
+    if (typeof value === 'number' || typeof value === 'boolean') {
+      return String(value);
     }
-    if (typeof value === 'object' && value !== null && 'richText' in value) {
-      const richText = (value as { richText: Array<{ text: string }> })
-        .richText;
-      return richText
+
+    if (value instanceof Date) {
+      return value.toISOString();
+    }
+
+    if ('result' in value) {
+      return this.readExcelCellValue(value.result);
+    }
+
+    if ('richText' in value) {
+      return value.richText
         .map(({ text }) => text)
         .join('')
         .trim();
     }
-    return String(value).trim();
+
+    if ('text' in value) {
+      return value.text.trim();
+    }
+
+    if ('error' in value) {
+      return value.error;
+    }
+
+    return '';
   }
 
   private isEmptyExcelRow(row: Row): boolean {

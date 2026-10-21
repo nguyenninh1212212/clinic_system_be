@@ -6,7 +6,7 @@ import { Logger } from 'winston';
 export class LoggerService {
   constructor(
     @Inject(WINSTON_MODULE_PROVIDER) private readonly logger: Logger,
-  ) { }
+  ) {}
 
   log(message: string, context?: string, meta?: any) {
     this.logger.info(message, { context, ...meta });
@@ -29,7 +29,12 @@ export class LoggerService {
   }
 
   // Auth-specific logging methods
-  logUserLogin(userId: string, email: string, ipAddress: string, userAgent: string) {
+  logUserLogin(
+    userId: string,
+    email: string,
+    ipAddress: string,
+    userAgent: string,
+  ) {
     this.log('User login successful', 'AuthService', {
       userId,
       email,

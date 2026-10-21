@@ -10,7 +10,7 @@ import { AuditLogsService } from 'src/modules/audit_logs/audit_logs.service';
 import { AuditAction } from 'src/modules/audit_logs/entities/audit_log.entity';
 import { RequestContext } from 'nestjs-request-context';
 import { AUDIT_LOG_ENTITY_KEY } from '../decorators/audit-log.decorator';
-
+import type { Request } from 'express';
 const ACTION_BY_METHOD: Record<string, AuditAction | undefined> = {
   POST: AuditAction.CREATE,
   PUT: AuditAction.UPDATE,
@@ -26,7 +26,7 @@ export class AuditLogInterceptor implements NestInterceptor {
   ) {}
 
   intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<Request>();
     const entityName = this.reflector.get<string>(
       AUDIT_LOG_ENTITY_KEY,
       context.getHandler(),
@@ -36,14 +36,15 @@ export class AuditLogInterceptor implements NestInterceptor {
     if (!entityName || !action) return next.handle();
 
     return next.handle().pipe(
-      mergeMap((result) =>
+      mergeMap((result: { id: any }) =>
         from(
           this.auditLogsService
             .log({
               userId:
                 request.user?.id ??
                 request.currentUserId ??
-                RequestContext.currentContext?.req?.currentUserId,
+                (RequestContext.currentContext?.req as { currentUserId: any })
+                  ?.currentUserId,
               action,
               entityName,
               entityId:
@@ -53,7 +54,7 @@ export class AuditLogInterceptor implements NestInterceptor {
               newValue:
                 action === AuditAction.DELETE
                   ? undefined
-                  : result ?? request.body,
+                  : (result ?? request.body),
               ipAddress: this.getIpAddress(request),
               userAgent: Array.isArray(request.headers?.['user-agent'])
                 ? request.headers['user-agent'][0]
@@ -65,7 +66,7 @@ export class AuditLogInterceptor implements NestInterceptor {
     );
   }
 
-  private getIpAddress(request: any): string | undefined {
+  private getIpAddress(request: Request): string | undefined {
     const forwardedFor = request.headers?.['x-forwarded-for'];
     if (Array.isArray(forwardedFor)) {
       return forwardedFor[0]?.split(',')[0]?.trim() ?? request.ip;

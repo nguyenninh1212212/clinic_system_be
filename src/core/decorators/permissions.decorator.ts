@@ -1,5 +1,8 @@
 import { SetMetadata } from '@nestjs/common';
-import { PermissionAction, ResourceType } from '../../modules/permissions/entities/permission.entity';
+import {
+  PermissionAction,
+  ResourceType,
+} from '../../modules/permissions/entities/permission.entity';
 
 export const PERMISSIONS_KEY = 'permissions';
 
@@ -8,7 +11,8 @@ export interface RequiredPermission {
   resource: ResourceType;
 }
 
-export const RequirePermissions = (...permissions: RequiredPermission[]) => SetMetadata(PERMISSIONS_KEY, permissions);
+export const RequirePermissions = (...permissions: RequiredPermission[]) =>
+  SetMetadata(PERMISSIONS_KEY, permissions);
 
 export const CanCreate = (resource: ResourceType): RequiredPermission => ({
   action: PermissionAction.CREATE,

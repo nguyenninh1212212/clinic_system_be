@@ -7,8 +7,15 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { ILike, Not, Repository } from 'typeorm';
 import { Position } from './entities/position.entity';
-import { CreatePositionDto, PositionQueryDto, UpdatePositionDto } from './dto/position.dto';
-import { IPosition, IPositionPaginationResult } from './interfaces/position.interface';
+import {
+  CreatePositionDto,
+  PositionQueryDto,
+  UpdatePositionDto,
+} from './dto/position.dto';
+import {
+  IPosition,
+  IPositionPaginationResult,
+} from './interfaces/position.interface';
 
 @Injectable()
 export class PositionsService {
@@ -41,12 +48,20 @@ export class PositionsService {
    * Lấy danh sách vị trí có phân trang, filter, search.
    */
   async findAll(query: PositionQueryDto): Promise<IPositionPaginationResult> {
-    const { page = 1, limit = 10, search, level, departmentId, isActive } = query;
+    const {
+      page = 1,
+      limit = 10,
+      search,
+      level,
+      departmentId,
+      isActive,
+    } = query;
 
     const where: Record<string, any> = {};
     if (level !== undefined) where.level = level;
     if (departmentId !== undefined) where.departmentId = departmentId;
-    if (isActive !== undefined) where.isActive = isActive === true || isActive === 'true' as any;
+    if (isActive !== undefined)
+      where.isActive = isActive === true || isActive === ('true' as any);
 
     // Search theo positionCode hoặc positionTitle: tạo mảng OR conditions
     const whereConditions = search
@@ -152,7 +167,9 @@ export class PositionsService {
     });
 
     if (existingByCode) {
-      throw new ConflictException(`Mã vị trí "${dto.positionCode}" đã tồn tại trong hệ thống`);
+      throw new ConflictException(
+        `Mã vị trí "${dto.positionCode}" đã tồn tại trong hệ thống`,
+      );
     }
 
     const position = this.positionRepository.create({
@@ -176,12 +193,17 @@ export class PositionsService {
     }
 
     // Nếu đổi positionCode, kiểm tra trùng (loại trừ chính nó)
-    if (dto.positionCode && dto.positionCode.toUpperCase() !== existing.positionCode.toUpperCase()) {
+    if (
+      dto.positionCode &&
+      dto.positionCode.toUpperCase() !== existing.positionCode.toUpperCase()
+    ) {
       const duplicateCode = await this.positionRepository.findOne({
         where: { positionCode: ILike(dto.positionCode), id: Not(id) },
       });
       if (duplicateCode) {
-        throw new ConflictException(`Mã vị trí "${dto.positionCode}" đã tồn tại trong hệ thống`);
+        throw new ConflictException(
+          `Mã vị trí "${dto.positionCode}" đã tồn tại trong hệ thống`,
+        );
       }
     }
 

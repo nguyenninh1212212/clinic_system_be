@@ -1,16 +1,15 @@
+import { Gender } from 'src/core/enums/commom.enum';
+import { User } from 'src/modules/users/entities/user.entity';
 import {
   Column,
   Entity,
   JoinColumn,
-  ManyToOne,
   OneToMany,
   OneToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
-import { BaseEntity } from '../../base/base.entity';
 import { Appointment } from '../../appointments/entities/appointment.entity';
-import { Gender } from 'src/core/enums/commom.enum';
-import { User } from 'src/modules/users/entities/user.entity';
+import { BaseEntity } from '../../base/base.entity';
 import { UserPatientAccess } from '../../user_patient_access/entities/user-patient-access.entity';
 
 @Entity('patients')
@@ -18,10 +17,6 @@ export class Patient extends BaseEntity {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  /**
-   * Mã bệnh nhân nội bộ do hệ thống phát hành (VD: BN-2026-000001).
-   * Không thay đổi, là định danh bất biến trong phòng khám.
-   */
   @Column({ name: 'patient_code', unique: true, nullable: true })
   patientCode: string;
 
