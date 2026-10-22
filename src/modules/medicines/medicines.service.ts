@@ -1,3 +1,5 @@
+import { CommerceAccessService } from '../commerce/commerce-access/commerce-access.service';
+import type { CommerceActor } from '../commerce/commerce-access/commerce-actor.interface';
 import {
   BadRequestException,
   Injectable,
@@ -5,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { Workbook, Row, CellValue } from 'exceljs';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { FindOptionsWhere, ILike, Repository } from 'typeorm';
 
 import { Medicine } from './entities/medicine.entity';
 import {
@@ -20,6 +22,7 @@ export class MedicinesService {
   constructor(
     @InjectRepository(Medicine)
     private readonly medicineRepo: Repository<Medicine>,
+    private readonly access: CommerceAccessService,
   ) {}
 
   async findAll(query: MedicineQueryDto) {
@@ -33,98 +36,56 @@ export class MedicinesService {
       manufacturer,
       registrationNumber,
       isActive,
-      lowStock,
     } = query;
 
-    const pageNumber = +page;
-    const limitNumber = +limit;
+    const pageNumber = Number(page);
+    const limitNumber = Number(limit);
 
-    const qb = this.medicineRepo
-      .createQueryBuilder('medicine')
-      .leftJoin('medicine.inventories', 'inventory');
+    const where: FindOptionsWhere<Medicine> = {
+      ...(category && { category }),
+      ...(genericName && { genericName: ILike(`%${genericName}%`) }),
+      ...(unit && { unit: ILike(`%${unit}%`) }),
+      ...(manufacturer && { manufacturer: ILike(`%${manufacturer}%`) }),
+      ...(registrationNumber && {
+        registrationNumber: ILike(`%${registrationNumber}%`),
+      }),
+      ...(isActive !== undefined && {
+        isActive: String(isActive) === 'true',
+      }),
+    };
 
-    if (search) {
-      qb.andWhere(
-        `(
-        medicine.name ILIKE :search
-        OR medicine.genericName ILIKE :search
-        OR medicine.manufacturer ILIKE :search
-      )`,
-        {
-          search: `%${search}%`,
-        },
-      );
-    }
+    const conditions: FindOptionsWhere<Medicine>[] = search
+      ? [
+          { ...where, name: ILike(`%${search}%`) },
+          { ...where, genericName: ILike(`%${search}%`) },
+          { ...where, manufacturer: ILike(`%${search}%`) },
+        ]
+      : [where];
 
-    if (category) {
-      qb.andWhere('medicine.category = :category', {
-        category,
-      });
-    }
-
-    for (const [field, value] of Object.entries({
-      genericName,
-      unit,
-      manufacturer,
-      registrationNumber,
-    })) {
-      if (value) {
-        qb.andWhere(`medicine.${field} ILIKE :${field}`, {
-          [field]: `%${value}%`,
-        });
-      }
-    }
-
-    if (isActive !== undefined) {
-      qb.andWhere('medicine.isActive = :isActive', {
-        isActive: isActive === true || isActive === ('true' as any),
-      });
-    }
-
-    if (lowStock !== undefined) {
-      const lowStockFilter = lowStock === true || lowStock === ('true' as any);
-      qb.having(
-        lowStockFilter
-          ? 'COALESCE(SUM(inventory.quantity), 0) <= medicine.minStockLevel'
-          : 'COALESCE(SUM(inventory.quantity), 0) > medicine.minStockLevel',
-      );
-    }
-
-    const count = await qb
-      .clone()
-      .select('medicine.id')
-      .groupBy('medicine.id')
-      .getRawMany();
-
-    const result = await qb
-      .select([
-        'medicine.id AS id',
-        'medicine.name AS name',
-        'medicine.genericName AS genericName',
-        'medicine.unit AS unit',
-        'medicine.sellingPrice AS sellingPrice',
-        'medicine.category AS category',
-        'medicine.description AS description',
-        'medicine.minStockLevel AS minStockLevel',
-        'medicine.manufacturer AS manufacturer',
-        'medicine.registrationNumber AS registrationNumber',
-        'medicine.isActive AS isActive',
-        'medicine.createdAt AS createdAt',
-        'medicine.updatedAt AS updatedAt',
-        'medicine.createdBy AS createdBy',
-        'medicine.updatedBy AS updatedBy',
-      ])
-      .addSelect('COUNT(inventory.id)', 'totalStock')
-      .groupBy('medicine.id')
-      .orderBy('medicine.name', 'ASC')
-      .skip((pageNumber - 1) * limitNumber)
-      .take(limitNumber)
-      .getRawMany();
-
-    const total = count.length;
+    const [data, total] = await this.medicineRepo.findAndCount({
+      where: conditions,
+      select: {
+        id: true,
+        name: true,
+        genericName: true,
+        unit: true,
+        category: true,
+        description: true,
+        sellingPrice: true,
+        minStockLevel: true,
+        manufacturer: true,
+        registrationNumber: true,
+        isActive: true,
+      },
+      order: {
+        name: 'ASC',
+      },
+      skip: (pageNumber - 1) * limitNumber,
+      take: limitNumber,
+    });
 
     return {
-      data: result,
+      data,
       pagination: {
         page: pageNumber,
         limit: limitNumber,
@@ -140,6 +101,28 @@ export class MedicinesService {
       relations: {
         inventories: true,
       },
+      select: {
+        id: true,
+        name: true,
+        genericName: true,
+        unit: true,
+        category: true,
+        description: true,
+        sellingPrice: true,
+        minStockLevel: true,
+        manufacturer: true,
+        registrationNumber: true,
+        isActive: true,
+        inventories: {
+          id: true,
+          batchNumber: true,
+          expiryDate: true,
+          quantity: true,
+          reservedQuantity: true,
+          unitCost: true,
+          warehouseLocation: true,
+        },
+      },
     });
 
     if (!medicine) {
@@ -149,9 +132,9 @@ export class MedicinesService {
     return medicine;
   }
 
-  async create(dto: CreateMedicineDto) {
-    if ('sellingPrice' in dto)
-      throw new BadRequestException('Dùng API quản lý giá bán');
+  async create(dto: CreateMedicineDto, actor: CommerceActor) {
+    this.assertSellingPrice(dto.sellingPrice);
+    await this.access.require(actor, 'MEDICINE_PRICE', 'UPDATE');
     const existing = await this.medicineRepo.findOne({
       where: {
         name: dto.name,
@@ -185,7 +168,12 @@ export class MedicinesService {
     return this.findById(saved.id);
   }
 
-  async importFromExcel(buffer: ArrayBuffer, fileName: string) {
+  async importFromExcel(
+    buffer: ArrayBuffer,
+    fileName: string,
+    actor: CommerceActor,
+  ) {
+    await this.access.require(actor, 'MEDICINE_PRICE', 'UPDATE');
     if (!/\.xlsx$/i.test(fileName)) {
       throw new BadRequestException('Chỉ hỗ trợ file Excel có định dạng .xlsx');
     }
@@ -212,6 +200,7 @@ export class MedicinesService {
       'category',
       'description',
       'minStockLevel',
+      'sellingPrice',
       'manufacturer',
       'registrationNumber',
     ];
@@ -301,6 +290,9 @@ export class MedicinesService {
       description: 'description',
       mota: 'description',
 
+      sellingprice: 'sellingPrice',
+      giaban: 'sellingPrice',
+
       minstocklevel: 'minStockLevel',
       muctontoithieu: 'minStockLevel',
 
@@ -370,6 +362,14 @@ export class MedicinesService {
       );
     }
 
+    const sellingPriceValue = value('sellingPrice');
+    if (!sellingPriceValue)
+      throw new BadRequestException(
+        `Dòng ${rowNumber}: sellingPrice không được để trống`,
+      );
+    const sellingPrice = Number(sellingPriceValue);
+    this.assertSellingPrice(sellingPrice);
+
     const minStockLevelValue = value('minStockLevel');
     const minStockLevel = minStockLevelValue
       ? Number(minStockLevelValue)
@@ -392,9 +392,16 @@ export class MedicinesService {
       genericName: value('genericName') || undefined,
       description: value('description') || undefined,
       minStockLevel,
+      sellingPrice,
       manufacturer: value('manufacturer') || undefined,
       registrationNumber: value('registrationNumber') || undefined,
     };
+  }
+
+  private assertSellingPrice(value: unknown): asserts value is number {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+      throw new BadRequestException('Giá bán bắt buộc và phải là số không âm');
+    }
   }
 
   private normalizeExcelText(value: unknown): string {
@@ -466,8 +473,6 @@ export class MedicinesService {
   }
 
   async update(id: string, dto: UpdateMedicineDto) {
-    if ('sellingPrice' in dto)
-      throw new BadRequestException('Dùng API quản lý giá bán');
     const existing = await this.medicineRepo.findOne({
       where: { id },
     });

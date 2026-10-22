@@ -43,6 +43,15 @@ export class CreateMedicineDto {
   @Min(0)
   minStockLevel?: number;
 
+  @ApiProperty({
+    example: 10000,
+    description: 'Giá bán bắt buộc, là số không âm',
+  })
+  @IsNotEmpty()
+  @IsNumber()
+  @Min(0)
+  sellingPrice: number;
+
   @ApiPropertyOptional({ example: 'Công ty Dược phẩm ABC' })
   @IsOptional()
   @IsString()

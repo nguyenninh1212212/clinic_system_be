@@ -1,3 +1,5 @@
+import { CurrentUser } from 'src/core/decorators/current-user.decorator';
+import type { CommerceActor } from '../commerce/commerce-access/commerce-actor.interface';
 import { Roles } from 'src/core/decorators/roles.decorator';
 import { UserRole } from 'src/core/enums/commom.enum';
 import { RolesGuard } from 'src/core/guards/roles.guard';
@@ -15,6 +17,8 @@ import {
   UploadedFile,
   UseInterceptors,
   UseGuards,
+  UsePipes,
+  ValidationPipe,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes } from '@nestjs/swagger';
@@ -29,8 +33,18 @@ export class MedicinesController {
   constructor(private readonly medicinesService: MedicinesService) {}
 
   @Post()
-  create(@Body() createMedicineDto: CreateMedicineDto) {
-    return this.medicinesService.create(createMedicineDto);
+  @UsePipes(
+    new ValidationPipe({
+      transform: true,
+      whitelist: true,
+      forbidNonWhitelisted: true,
+    }),
+  )
+  create(
+    @Body() createMedicineDto: CreateMedicineDto,
+    @CurrentUser() actor: CommerceActor,
+  ) {
+    return this.medicinesService.create(createMedicineDto, actor);
   }
 
   @Post('import')
@@ -43,7 +57,10 @@ export class MedicinesController {
     },
   })
   @UseInterceptors(FileInterceptor('file'))
-  import(@UploadedFile() file: { buffer: ArrayBuffer; originalname: string }) {
+  import(
+    @UploadedFile() file: { buffer: ArrayBuffer; originalname: string },
+    @CurrentUser() actor: CommerceActor,
+  ) {
     if (!file) {
       throw new BadRequestException('Vui lòng tải lên file Excel');
     }
@@ -51,6 +68,7 @@ export class MedicinesController {
     return this.medicinesService.importFromExcel(
       file.buffer,
       file.originalname,
+      actor,
     );
   }
 

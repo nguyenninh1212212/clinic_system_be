@@ -13,7 +13,7 @@ export class Medicine extends BaseEntity {
     scale: 2,
     nullable: true,
   })
-  sellingPrice: string | null;
+  sellingPrice: number;
   @PrimaryGeneratedColumn('uuid')
   id: string;
 

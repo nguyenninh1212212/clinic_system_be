@@ -15,7 +15,7 @@ export class MedicinePricesService {
     await this.access.require(actor, 'MEDICINE_PRICE', 'UPDATE');
     const repository = this.db.getRepository(Medicine);
     const result = await repository.update(id, {
-      sellingPrice: String(sellingPrice),
+      sellingPrice: sellingPrice,
       updatedBy: actor.id,
     });
     if (!result.affected) return [];
