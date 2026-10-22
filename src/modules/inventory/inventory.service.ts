@@ -160,6 +160,7 @@ export class InventoryService {
           minStockLevel: true,
           registrationNumber: true,
           manufacturer: true,
+          sellingPrice: true,
         },
       },
       relations: {

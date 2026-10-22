@@ -146,12 +146,13 @@ export class PrescriptionsService {
           frequency: true,
           duration: true,
           note: true,
-
           medicine: {
             id: true,
             name: true,
             genericName: true,
             unit: true,
+            category: true,
+            sellingPrice: true,
           },
         },
       },

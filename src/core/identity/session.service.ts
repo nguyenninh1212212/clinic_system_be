@@ -138,7 +138,6 @@ export class SessionService {
   private async verify(
     token: string,
     tokenUse: TokenClaims['tokenUse'],
-    types: readonly AccountType[],
   ): Promise<TokenClaims> {
     try {
       if (!token || typeof token !== 'string') throw new Error();
@@ -148,7 +147,6 @@ export class SessionService {
         algorithms: ['HS256'],
       });
       if (
-        !types.includes(claims.accountType) ||
         claims.tokenUse !== tokenUse ||
         !claims.sub ||
         claims.sub !== claims.id ||
@@ -180,11 +178,8 @@ export class SessionService {
     }
   }
 
-  async authenticate(
-    token: string,
-    types: readonly AccountType[],
-  ): Promise<AccountActor> {
-    const claims = await this.verify(token, 'ACCESS', types);
+  async authenticate(token: string): Promise<AccountActor> {
+    const claims = await this.verify(token, 'ACCESS');
     await this.stored(claims);
     const account = await this.account(claims.accountType, claims.sub);
     if (claims.authVersion !== account.authVersion)
@@ -196,7 +191,7 @@ export class SessionService {
   }
 
   private async refreshClaims(token: string, type: AccountType) {
-    const claims = await this.verify(token, 'REFRESH', [type]);
+    const claims = await this.verify(token, 'REFRESH');
     const session = await this.stored(claims);
     const actual = Buffer.from(secretDigest(token));
     const expected = Buffer.from(session.refreshDigest);

@@ -6,19 +6,23 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { CacheHelper } from 'src/core/cache/cache.helper';
-import { FindOptionsWhere, ILike, Not, IsNull, Repository } from 'typeorm';
+import {
+  AccessStatus,
+  PatientAccessLevel,
+  PatientRelationship,
+} from 'src/core/enums/commom.enum';
+import { AccountActor } from 'src/core/identity/account-type';
+import { secretDigest } from 'src/core/identity/session.service';
+import { FindOptionsWhere, ILike, IsNull, Not, Repository } from 'typeorm';
+import { PatientProfileAccess } from '../user_patient_access/entities/user-patient-access.entity';
+import { UserPatientAccessService } from '../user_patient_access/user-patient-access.service';
 import {
   CreatePatientDto,
   PatientQueryDto,
   UpdatePatientDto,
 } from './dto/create-patient.dto';
-import { Patient } from './entities/patient.entity';
 import { PatientProfileRequest } from './entities/patient-profile-request.entity';
-import { secretDigest } from 'src/core/identity/session.service';
-import { AccountActor } from 'src/core/identity/account-type';
-import { PatientRelationship } from 'src/core/enums/commom.enum';
-import { UserPatientAccessService } from '../user_patient_access/user-patient-access.service';
-import { JwtPayloadDto } from '../auth/dto/jwt.dto';
+import { Patient } from './entities/patient.entity';
 
 const NS = 'patients:v2';
 
@@ -164,8 +168,7 @@ export class PatientsService {
     });
   }
 
-  async create(dto: CreatePatientDto, req: JwtPayloadDto) {
-    const { email, fullName, id, role } = req;
+  async create(dto: CreatePatientDto) {
     await this.assertNoDuplicate(dto);
     const patientCode = await this.generatePatientCode();
     const saved = await this.patientRepo.save(
@@ -181,13 +184,60 @@ export class PatientsService {
 
     await this.assertNoDuplicate(dto);
     const patientCode = await this.generatePatientCode();
-    const saved = await this.patientRepo.save(
-      this.patientRepo.create({
-        ...dto,
-        patientCode,
-        patientAccountId,
-        ownershipVerifiedAt: new Date(),
-      }),
+    const saved = await this.patientRepo.manager.transaction(
+      async (manager) => {
+        const patient = await manager.getRepository(Patient).save(
+          manager.getRepository(Patient).create({
+            ...dto,
+            patientCode,
+            patientAccountId,
+            ownershipVerifiedAt: new Date(),
+          }),
+        );
+        await manager.getRepository(PatientProfileAccess).save({
+          patientAccountId,
+          patientId: patient.id,
+          relationship: PatientRelationship.SELF,
+          accessLevel: PatientAccessLevel.FULL_ACCESS,
+          status: AccessStatus.ACTIVE,
+          verifiedAt: new Date(),
+          verifiedByStaffId: null,
+          isLegalGuardian: false,
+        });
+        return patient;
+      },
+    );
+    await this.cache.invalidateNamespace(NS);
+    return this.findById(saved.id);
+  }
+
+  async createFamilyProfile(
+    dto: CreatePatientDto,
+    patientAccountId: string,
+    relationship: PatientRelationship,
+  ) {
+    if (relationship === PatientRelationship.SELF)
+      throw new BadRequestException('Use /patients/me for a self profile');
+
+    await this.assertNoDuplicate(dto);
+    const patientCode = await this.generatePatientCode();
+    const saved = await this.patientRepo.manager.transaction(
+      async (manager) => {
+        const patient = await manager
+          .getRepository(Patient)
+          .save(manager.getRepository(Patient).create({ ...dto, patientCode }));
+        await manager.getRepository(PatientProfileAccess).save({
+          patientAccountId,
+          patientId: patient.id,
+          relationship,
+          accessLevel: PatientAccessLevel.FULL_ACCESS,
+          status: AccessStatus.ACTIVE,
+          verifiedAt: new Date(),
+          verifiedByStaffId: null,
+          isLegalGuardian: relationship === PatientRelationship.GUARDIAN,
+        });
+        return patient;
+      },
     );
     await this.cache.invalidateNamespace(NS);
     return this.findById(saved.id);

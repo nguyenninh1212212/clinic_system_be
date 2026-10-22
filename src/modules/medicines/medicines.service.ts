@@ -133,6 +133,7 @@ export class MedicinesService {
       },
     };
   }
+
   async findById(id: string) {
     const medicine = await this.medicineRepo.findOne({
       where: { id },

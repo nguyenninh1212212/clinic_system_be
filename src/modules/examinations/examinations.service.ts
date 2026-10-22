@@ -39,8 +39,8 @@ export class ExaminationsService {
       diagnosis,
       dateFrom,
       dateTo,
-      limit,
-      page,
+      limit = 10,
+      page = 1,
       isExist,
     } = query;
     const pageNumber = Number(page);

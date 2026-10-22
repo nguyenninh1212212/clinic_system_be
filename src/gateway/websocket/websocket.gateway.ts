@@ -34,10 +34,7 @@ export class AppWebSocketGateway
         client.handshake.auth?.token ||
         client.handshake.headers.authorization?.replace(/^Bearer /, '');
       if (typeof token !== 'string') throw new Error('Missing access token');
-      const actor = await this.sessions.authenticate(token, [
-        AccountType.STAFF,
-        AccountType.PATIENT,
-      ]);
+      const actor = await this.sessions.authenticate(token);
       Object.assign(client.data, {
         accountType: actor.accountType,
         accountId: actor.id,
@@ -59,5 +56,6 @@ export class AppWebSocketGateway
       client.disconnect(true);
     }
   }
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   handleDisconnect(_client: Socket) {}
 }

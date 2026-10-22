@@ -6,12 +6,14 @@ import {
   Entity,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
+  Unique,
 } from 'typeorm';
 
 import { Invoice } from '../../invoices/entities/invoice.entity';
 import { Inventory } from './inventory.entity';
 
 @Entity('stock_reservations')
+@Unique('UQ_stock_reservations_invoice_inventory', ['invoiceId', 'inventoryId'])
 export class StockReservation {
   @PrimaryGeneratedColumn('uuid') id: string;
   @Column({ name: 'invoice_id', type: 'uuid', nullable: false })

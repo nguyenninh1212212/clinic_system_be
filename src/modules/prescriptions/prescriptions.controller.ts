@@ -11,7 +11,7 @@ import {
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
-import { AnyAccountJwtGuard, JwtGuard } from 'src/core/guards/jwt.guard';
+import { AnyAccountJwtGuard } from 'src/core/guards/jwt.guard';
 import { ClinicalAccessGuard } from '../../core/guards/clinical-access.guard';
 import { CurrentUser } from 'src/core/decorators/current-user.decorator';
 import type { CommerceActor } from '../commerce/commerce-access/commerce-actor.interface';

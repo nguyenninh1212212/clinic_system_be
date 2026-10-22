@@ -18,7 +18,7 @@ import { PurchaseInvoiceDto } from './dto/purchase-invoice.dto';
 import { PurchaseInvoicesService } from './purchase-invoices.service';
 
 @Controller('invoices')
-@UseGuards(AnyAccountJwtGuard)
+@UseGuards(AnyAccountJwtGuard, JwtGuard)
 @UsePipes(commerceValidation)
 export class PurchaseInvoicesController {
   constructor(private readonly invoices: PurchaseInvoicesService) {}

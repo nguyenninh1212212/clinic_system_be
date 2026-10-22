@@ -42,6 +42,7 @@ export class Prescription extends BaseEntity {
   @OneToOne(() => Examination, (examination) => examination.prescription, {
     eager: false,
     nullable: false,
+    onDelete: 'CASCADE',
   })
   @JoinColumn({ name: 'examination_id' })
   examination: Examination;

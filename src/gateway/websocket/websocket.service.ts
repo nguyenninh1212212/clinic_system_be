@@ -5,6 +5,12 @@ import { SessionService } from 'src/core/identity/session.service';
 
 export const accountRoom = (type: AccountType, id: string | number) =>
   `account:${type}:${id}`;
+
+interface socketDataType {
+  accessToken: string;
+  accountType: AccountType;
+  accountId: string;
+}
 @Injectable()
 export class WebSocketService {
   private server: Server | null = null;
@@ -17,15 +23,10 @@ export class WebSocketService {
     try {
       const sockets = (await this.server?.in(room).fetchSockets()) ?? [];
       for (const socket of sockets) {
+        const sd: socketDataType = socket.data;
         try {
-          const actor = await this.sessions.authenticate(
-            socket.data.accessToken as string,
-            [AccountType.STAFF, AccountType.PATIENT],
-          );
-          if (
-            socket.data.accountType !== actor.accountType ||
-            socket.data.accountId !== actor.id
-          )
+          const actor = await this.sessions.authenticate(sd.accessToken);
+          if (sd.accountType !== actor.accountType || sd.accountId !== actor.id)
             throw new Error('Identity changed');
           socket.emit(event, data);
         } catch {
@@ -68,7 +69,10 @@ export class WebSocketService {
     await client.leave(accountRoom(AccountType.STAFF, id));
   }
   async joinDepartmentRoom(client: Socket, code: string) {
-    if (client.data.accountType === AccountType.STAFF && code)
+    if (
+      (client.data as socketDataType).accountType === AccountType.STAFF &&
+      code
+    )
       await client.join(`department_${code}`);
   }
   async leaveDepartmentRoom(client: Socket, code: string) {

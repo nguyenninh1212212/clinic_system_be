@@ -3,6 +3,7 @@ import { UserRole } from '../enums/commom.enum';
 export enum AccountType {
   STAFF = 'STAFF',
   PATIENT = 'PATIENT',
+  USER = 'USER',
 }
 
 export const STAFF_ROLES = [

@@ -1,10 +1,8 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
-  HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
@@ -15,28 +13,26 @@ import {
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
-import type { Request } from 'express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { ApiResponse } from 'src/core/base/api-response';
+import { Roles } from 'src/core/decorators/roles.decorator';
+import { PatientRelationship, UserRole } from 'src/core/enums/commom.enum';
 import {
+  AnyAccountJwtGuard,
   JwtGuard,
   PatientJwtGuard,
-  AnyAccountJwtGuard,
 } from 'src/core/guards/jwt.guard';
 import { RolesGuard } from 'src/core/guards/roles.guard';
-import { Roles } from 'src/core/decorators/roles.decorator';
 import { AccountType } from 'src/core/identity/account-type';
-import { UserRole, PatientRelationship } from 'src/core/enums/commom.enum';
 import { UserPatientAccessService } from '../user_patient_access/user-patient-access.service';
 import {
   CreatePatientDto,
   PatientQueryDto,
-  UpdatePatientDto,
   RequestFamilyProfileDto,
-  VerifyProfileRequestDto,
+  UpdatePatientDto,
 } from './dto/create-patient.dto';
 import { PatientsService } from './patients.service';
-import { JwtPayloadDto } from '../auth/dto/jwt.dto';
 
 @ApiTags('Patients')
 @ApiBearerAuth()
@@ -76,42 +72,18 @@ export class PatientsController {
     return ApiResponse.ok(await this.patients.updateMySelf(req.user!.id, dto));
   }
   @Post('profile-requests')
-  @HttpCode(202)
   @UseGuards(PatientJwtGuard)
-  async requestFamily(
+  async createFamilyProfile(
     @Req() req: Request,
     @Body() dto: RequestFamilyProfileDto,
   ) {
     const { relationship = PatientRelationship.OTHER, ...profile } = dto;
-    if (relationship === PatientRelationship.SELF)
-      throw new BadRequestException('Dùng /patients/me cho hồ sơ chính chủ');
-    return ApiResponse.ok(
-      await this.patients.requestProfile(profile, req.user!.id, relationship),
-      'Yêu cầu hồ sơ người thân đang chờ xác minh',
-    );
-  }
-  @Get('profile-requests/me')
-  @UseGuards(PatientJwtGuard)
-  myRequests(@Req() req: Request) {
-    return this.patients.profileRequests(req.user!.id);
-  }
-  @Get('profile-requests')
-  @UseGuards(JwtGuard)
-  requests() {
-    return this.patients.profileRequests();
-  }
-  @Post('profile-requests/:id/verify')
-  @UseGuards(JwtGuard)
-  verify(
-    @Req() req: Request,
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: VerifyProfileRequestDto,
-  ) {
-    return this.patients.verifyProfileRequest(
-      id,
-      dto.patientId,
-      dto.verificationReference,
-      req.user!,
+    return ApiResponse.created(
+      await this.patients.createFamilyProfile(
+        profile,
+        req.user!.id,
+        relationship,
+      ),
     );
   }
   @Get(':id')
@@ -123,11 +95,8 @@ export class PatientsController {
   }
   @Post()
   @UseGuards(JwtGuard)
-  async create(
-    @Body() dto: CreatePatientDto,
-    @Req() req: { user: JwtPayloadDto },
-  ) {
-    return ApiResponse.created(await this.patients.create(dto, req.user));
+  async create(@Body() dto: CreatePatientDto) {
+    return ApiResponse.created(await this.patients.create(dto));
   }
   @Put(':id')
   @UseGuards(AnyAccountJwtGuard)
