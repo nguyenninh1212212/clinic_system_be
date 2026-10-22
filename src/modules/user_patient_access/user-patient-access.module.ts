@@ -1,6 +1,5 @@
 import { PatientIdentityLinkService } from './patient-identity-link.service';
-import { ZaloZnsDeliveryService } from './zalo-zns-delivery.service';
-import { PatientIdentityChallenge } from './entities/patient-identity-challenge.entity';
+import { SpeedSmsDeliveryService } from './speedsms-delivery.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserPatientAccessService } from './user-patient-access.service';
@@ -13,7 +12,6 @@ import { PatientAccount } from '../patient_accounts/entities/patient-account.ent
 @Module({
   imports: [
     TypeOrmModule.forFeature([
-      PatientIdentityChallenge,
       PatientProfileAccess,
       ProfileLinkVerification,
       Patient,
@@ -24,7 +22,7 @@ import { PatientAccount } from '../patient_accounts/entities/patient-account.ent
   providers: [
     UserPatientAccessService,
     PatientIdentityLinkService,
-    ZaloZnsDeliveryService,
+    SpeedSmsDeliveryService,
   ],
   exports: [UserPatientAccessService],
 })

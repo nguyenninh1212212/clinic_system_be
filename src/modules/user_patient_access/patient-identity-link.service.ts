@@ -7,7 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
-import { DataSource, IsNull, Not } from 'typeorm';
+import { DataSource, Not } from 'typeorm';
 import { RedisService } from '../../core/cache/redis-cache.service';
 import { AccountActor, AccountType } from '../../core/identity/account-type';
 import {
@@ -17,9 +17,8 @@ import {
 } from '../../core/enums/commom.enum';
 import { PatientAccount } from '../patient_accounts/entities/patient-account.entity';
 import { Patient } from '../patients/entities/patient.entity';
-import { PatientIdentityChallenge } from './entities/patient-identity-challenge.entity';
 import { PatientProfileAccess } from './entities/user-patient-access.entity';
-import { ZaloZnsDeliveryService } from './zalo-zns-delivery.service';
+import { SpeedSmsDeliveryService } from './speedsms-delivery.service';
 
 const TTL_SECONDS = 5 * 60;
 const WINDOW_SECONDS = 15 * 60;
@@ -27,19 +26,30 @@ const ACCEPTED =
   'Nếu thông tin đủ điều kiện, OTP sẽ được gửi qua Zalo của số điện thoại đã lưu trong hồ sơ. Mã có hiệu lực 5 phút.';
 const INVALID = 'Mã OTP không hợp lệ, đã hết hạn hoặc không thể liên kết hồ sơ';
 
+interface IdentityChallenge {
+  id: string;
+  patientAccountId: string;
+  patientId: string | null;
+  otpDigest: string;
+  contactDigest: string | null;
+  attempts: number;
+}
+
 @Injectable()
 export class PatientIdentityLinkService {
   private readonly logger = new Logger(PatientIdentityLinkService.name);
+
   constructor(
     private readonly db: DataSource,
     private readonly redis: RedisService,
-    private readonly zns: ZaloZnsDeliveryService,
+    private readonly sms: SpeedSmsDeliveryService,
   ) {}
 
   private assertPatient(actor: AccountActor) {
     if (actor.accountType !== AccountType.PATIENT)
       throw new ForbiddenException();
   }
+
   private async limit(key: string, maximum: number) {
     if (
       (await this.redis.incrementWithExpiry(
@@ -52,21 +62,50 @@ export class PatientIdentityLinkService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
   }
+
   private fingerprint(patient: Patient) {
-    return this.zns.digest(
+    return this.sms.digest(
       `contact:${JSON.stringify([patient.identityNumber?.trim(), patient.phone?.trim()])}`,
     );
   }
+
   private otpDigest(id: string, accountId: string, otp: string) {
-    return this.zns.digest(`otp:${id}:${accountId}:${otp}`);
+    return this.sms.digest(`otp:${id}:${accountId}:${otp}`);
   }
+
+  private challengeKey(id: string) {
+    return `auth:patient:identity-link:challenge:${id}`;
+  }
+
+  private async readChallenge(id: string): Promise<{
+    raw: string;
+    challenge: IdentityChallenge;
+  } | null> {
+    const raw = await this.redis.getStrict(this.challengeKey(id));
+    if (!raw) return null;
+    try {
+      const challenge = JSON.parse(raw) as IdentityChallenge;
+      if (
+        challenge.id !== id ||
+        typeof challenge.patientAccountId !== 'string' ||
+        typeof challenge.otpDigest !== 'string' ||
+        typeof challenge.attempts !== 'number'
+      )
+        return null;
+      return { raw, challenge };
+    } catch {
+      return null;
+    }
+  }
+
   async request(identityNumber: string, actor: AccountActor, ip?: string) {
     this.assertPatient(actor);
-    this.zns.assertConfigured();
+    this.sms.assertConfigured();
     identityNumber = identityNumber.trim();
     await this.limit(`request:account:${actor.id}`, 5);
-    if (ip) await this.limit(`request:ip:${this.zns.digest(ip)}`, 20);
-    await this.limit(`request:identity:${this.zns.digest(identityNumber)}`, 5);
+    if (ip) await this.limit(`request:ip:${this.sms.digest(ip)}`, 20);
+    await this.limit(`request:identity:${this.sms.digest(identityNumber)}`, 5);
+
     const id = randomUUID();
     const otp = randomInt(0, 1_000_000).toString().padStart(6, '0');
     const expiresAt = new Date(Date.now() + TTL_SECONDS * 1000);
@@ -76,6 +115,7 @@ export class PatientIdentityLinkService {
         lock: { mode: 'pessimistic_write' },
       });
       if (!account) throw new ForbiddenException();
+
       const candidates = await manager
         .getRepository(Patient)
         .createQueryBuilder('patient')
@@ -105,32 +145,33 @@ export class PatientIdentityLinkService {
           : null;
       if (patient)
         await this.limit(
-          `request:phone:${this.zns.digest(patient.phone.trim())}`,
+          `request:phone:${this.sms.digest(patient.phone.trim())}`,
           5,
         );
-      const challenges = manager.getRepository(PatientIdentityChallenge);
-      await challenges.update(
-        { patientAccountId: actor.id, usedAt: IsNull() },
-        { usedAt: new Date() },
-      );
-      await challenges.insert({
+
+      return {
         id,
         patientAccountId: actor.id,
         patientId: patient?.id ?? null,
         otpDigest: this.otpDigest(id, actor.id, otp),
         contactDigest: patient ? this.fingerprint(patient) : null,
-        expiresAt,
         attempts: 0,
-      });
-      return { phone: patient?.phone.trim() };
+        phone: patient?.phone.trim(),
+      };
     });
-    if (result.phone) {
+
+    const { phone, ...challenge } = result;
+    // This ephemeral state, including the OTP digest, is never written to PostgreSQL.
+    await this.redis.setStrict(
+      this.challengeKey(id),
+      JSON.stringify(challenge),
+      TTL_SECONDS,
+    );
+    if (phone) {
       try {
-        await this.zns.send(result.phone, otp, expiresAt);
+        await this.sms.send(phone, otp, expiresAt);
       } catch {
-        await this.db
-          .getRepository(PatientIdentityChallenge)
-          .update(id, { usedAt: new Date() });
+        await this.redis.delStrict(this.challengeKey(id));
         this.logger.warn('Patient profile OTP delivery failed');
       }
     }
@@ -144,9 +185,46 @@ export class PatientIdentityLinkService {
     ip?: string,
   ) {
     this.assertPatient(actor);
-    this.zns.assertConfigured();
+    this.sms.assertConfigured();
     await this.limit(`confirm:account:${actor.id}`, 25);
-    if (ip) await this.limit(`confirm:ip:${this.zns.digest(ip)}`, 100);
+    if (ip) await this.limit(`confirm:ip:${this.sms.digest(ip)}`, 100);
+
+    let challenge: IdentityChallenge | null = null;
+    for (let retry = 0; retry < 3; retry++) {
+      const stored = await this.readChallenge(challengeId);
+      if (
+        !stored ||
+        stored.challenge.patientAccountId !== actor.id ||
+        stored.challenge.attempts >= 5
+      )
+        break;
+
+      const digest = Buffer.from(this.otpDigest(challengeId, actor.id, otp));
+      const savedDigest = Buffer.from(stored.challenge.otpDigest);
+      const valid =
+        digest.length === savedDigest.length &&
+        timingSafeEqual(digest, savedDigest);
+      const attempts = stored.challenge.attempts + 1;
+      const replacement =
+        valid || attempts >= 5
+          ? null
+          : JSON.stringify({ ...stored.challenge, attempts });
+
+      if (
+        await this.redis.compareAndSetStrict(
+          this.challengeKey(challengeId),
+          stored.raw,
+          replacement,
+        )
+      ) {
+        if (valid) challenge = stored.challenge;
+        break;
+      }
+    }
+    if (!challenge || !challenge.patientId)
+      throw new BadRequestException(INVALID);
+    const patientId = challenge.patientId;
+
     const result = await this.db.transaction(async (manager) => {
       const accounts = manager.getRepository(PatientAccount);
       if (
@@ -156,32 +234,10 @@ export class PatientIdentityLinkService {
         }))
       )
         throw new ForbiddenException();
-      const challenges = manager.getRepository(PatientIdentityChallenge);
-      const challenge = await challenges.findOne({
-        where: { id: challengeId, patientAccountId: actor.id },
-        lock: { mode: 'pessimistic_write' },
-      });
-      if (
-        !challenge ||
-        challenge.usedAt ||
-        challenge.attempts >= 5 ||
-        challenge.expiresAt.getTime() <= Date.now()
-      )
-        return null;
-      const digest = Buffer.from(this.otpDigest(challenge.id, actor.id, otp));
-      const stored = Buffer.from(challenge.otpDigest);
-      const valid =
-        digest.length === stored.length && timingSafeEqual(digest, stored);
-      const attempts = challenge.attempts + 1;
-      await challenges.update(challenge.id, {
-        attempts,
-        ...(attempts >= 5 || valid ? { usedAt: new Date() } : {}),
-      });
-      // Return failure rather than throw inside the transaction so failed attempts persist.
-      if (!valid || !challenge.patientId) return null;
+
       const patients = manager.getRepository(Patient);
       const patient = await patients.findOne({
-        where: { id: challenge.patientId, isActive: true },
+        where: { id: patientId, isActive: true },
         lock: { mode: 'pessimistic_write' },
       });
       if (
@@ -194,6 +250,7 @@ export class PatientIdentityLinkService {
         }))
       )
         return null;
+
       const verifiedAt = new Date();
       await patients.update(patient.id, {
         patientAccountId: actor.id,
@@ -205,7 +262,7 @@ export class PatientIdentityLinkService {
         patientAccountId: actor.id,
         patientId: patient.id,
       });
-      const grant = await grants.save(
+      return grants.save(
         grants.create({
           ...existing,
           patientAccountId: actor.id,
@@ -221,8 +278,6 @@ export class PatientIdentityLinkService {
           ...(existing ? {} : { createdByPatientAccountId: actor.id }),
         }),
       );
-      await challenges.update(challenge.id, { verifiedAt });
-      return grant;
     });
     if (!result) throw new BadRequestException(INVALID);
     return result;

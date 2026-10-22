@@ -25,6 +25,21 @@ export class RedisService implements OnModuleDestroy {
   async delStrict(key: string): Promise<void> {
     await this.client.del(key);
   }
+  /** Atomically replace a value only if it is unchanged; null consumes it. */
+  async compareAndSetStrict(
+    key: string,
+    expected: string,
+    replacement: string | null,
+  ): Promise<boolean> {
+    return (
+      Number(
+        await this.client.eval(
+          "local v=redis.call('GET',KEYS[1]); if not v or v~=ARGV[1] then return 0 end; if ARGV[2]=='' then redis.call('DEL',KEYS[1]) else redis.call('SET',KEYS[1],ARGV[2],'KEEPTTL') end; return 1",
+          { keys: [key], arguments: [expected, replacement ?? ''] },
+        ),
+      ) === 1
+    );
+  }
   async deleteSessionIfMatches(key: string, sessionId: string): Promise<void> {
     await this.client.eval(
       "local v=redis.call('GET',KEYS[1]); if v and cjson.decode(v).sessionId==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0",
