@@ -369,7 +369,7 @@ export class UsersService {
             phone: dto.phone,
             departmentId: dto.departmentId,
             positionId: dto.positionId,
-            role: UserRole.STAFF,
+            role: dto.doctor ? UserRole.DOCTOR : UserRole.STAFF,
             isActive: true,
           }),
         );

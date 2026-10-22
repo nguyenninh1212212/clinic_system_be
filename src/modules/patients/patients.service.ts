@@ -18,6 +18,7 @@ import { secretDigest } from 'src/core/identity/session.service';
 import { AccountActor } from 'src/core/identity/account-type';
 import { PatientRelationship } from 'src/core/enums/commom.enum';
 import { UserPatientAccessService } from '../user_patient_access/user-patient-access.service';
+import { JwtPayloadDto } from '../auth/dto/jwt.dto';
 
 const NS = 'patients:v2';
 
@@ -163,11 +164,30 @@ export class PatientsService {
     });
   }
 
-  async create(dto: CreatePatientDto) {
+  async create(dto: CreatePatientDto, req: JwtPayloadDto) {
+    const { email, fullName, id, role } = req;
     await this.assertNoDuplicate(dto);
     const patientCode = await this.generatePatientCode();
     const saved = await this.patientRepo.save(
       this.patientRepo.create({ ...dto, patientCode }),
+    );
+    await this.cache.invalidateNamespace(NS);
+    return this.findById(saved.id);
+  }
+
+  async createMySelfProfile(dto: CreatePatientDto, patientAccountId: string) {
+    if (await this.patientRepo.existsBy({ patientAccountId }))
+      throw new ConflictException('Tài khoản đã có hồ sơ chính chủ');
+
+    await this.assertNoDuplicate(dto);
+    const patientCode = await this.generatePatientCode();
+    const saved = await this.patientRepo.save(
+      this.patientRepo.create({
+        ...dto,
+        patientCode,
+        patientAccountId,
+        ownershipVerifiedAt: new Date(),
+      }),
     );
     await this.cache.invalidateNamespace(NS);
     return this.findById(saved.id);

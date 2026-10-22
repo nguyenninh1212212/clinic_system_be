@@ -36,6 +36,7 @@ import {
   VerifyProfileRequestDto,
 } from './dto/create-patient.dto';
 import { PatientsService } from './patients.service';
+import { JwtPayloadDto } from '../auth/dto/jwt.dto';
 
 @ApiTags('Patients')
 @ApiBearerAuth()
@@ -63,12 +64,10 @@ export class PatientsController {
     return ApiResponse.ok(await this.patients.findMe(req.user!.id));
   }
   @Post('me')
-  @HttpCode(202)
   @UseGuards(PatientJwtGuard)
-  async requestProfile(@Req() req: Request, @Body() dto: CreatePatientDto) {
-    return ApiResponse.ok(
-      await this.patients.requestProfile(dto, req.user!.id),
-      'Yêu cầu hồ sơ đang chờ nhân sự xác minh, chưa cấp quyền truy cập',
+  async createMyProfile(@Req() req: Request, @Body() dto: CreatePatientDto) {
+    return ApiResponse.created(
+      await this.patients.createMySelfProfile(dto, req.user!.id),
     );
   }
   @Put('me')
@@ -124,8 +123,11 @@ export class PatientsController {
   }
   @Post()
   @UseGuards(JwtGuard)
-  async create(@Body() dto: CreatePatientDto) {
-    return ApiResponse.created(await this.patients.create(dto));
+  async create(
+    @Body() dto: CreatePatientDto,
+    @Req() req: { user: JwtPayloadDto },
+  ) {
+    return ApiResponse.created(await this.patients.create(dto, req.user));
   }
   @Put(':id')
   @UseGuards(AnyAccountJwtGuard)

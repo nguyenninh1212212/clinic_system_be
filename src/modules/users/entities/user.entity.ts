@@ -18,7 +18,10 @@ import { UserRole } from './../../../core/enums/commom.enum';
 import { UserProvider } from './user-provider.entity';
 
 @Entity('users')
-@Check("role::text IN ('ADMIN', 'SUPER_ADMIN', 'MANAGER', 'STAFF')")
+@Check(
+  'CHK_users_role',
+  "role::text IN ('ADMIN', 'SUPER_ADMIN', 'MANAGER', 'STAFF', 'DOCTOR')",
+)
 export class User extends BaseEntity {
   @Column({ name: 'auth_version', type: 'int', default: 0 })
   authVersion: number;
