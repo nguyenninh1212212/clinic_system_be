@@ -17,7 +17,7 @@ export class FacebookStrategy extends PassportStrategy(
         configService.get<string>('FACEBOOK_APP_SECRET') || 'disabled',
       callbackURL:
         configService.get<string>('FACEBOOK_CALLBACK_URL') ||
-        'http://localhost:8000/api/v1/auth/patient/facebook/callback',
+        'http://localhost:8000/api/v1/auth/patients/facebook/callback',
       profileFields: ['id', 'displayName', 'emails', 'photos'],
     });
   }

@@ -119,14 +119,14 @@ describe('Separate authentication APIs', () => {
   );
   it('patient registration cannot provide an account type or role override', async () => {
     await request(app.getHttpServer())
-      .post('/api/v1/auth/patient/register')
+      .post('/api/v1/auth/patients/register')
       .send({ ...registration, accountType: 'STAFF', role: 'SUPER_ADMIN' })
       .expect(400);
     expect(patients.register).not.toHaveBeenCalled();
   });
   it('creates only a patient account on public registration', async () => {
     await request(app.getHttpServer())
-      .post('/api/v1/auth/patient/register')
+      .post('/api/v1/auth/patients/register')
       .send(registration)
       .expect(201);
     expect(patients.register).toHaveBeenCalled();
@@ -166,7 +166,7 @@ describe('Separate authentication APIs', () => {
       .set('Authorization', 'Bearer PATIENT')
       .expect(401);
     await request(app.getHttpServer())
-      .get('/api/v1/auth/patient/me')
+      .get('/api/v1/auth/patients/me')
       .set('Authorization', 'Bearer ADMIN')
       .expect(401);
   });
@@ -192,7 +192,7 @@ describe('Separate authentication APIs', () => {
       .set('Cookie', cookie)
       .expect(200);
     await request(app.getHttpServer())
-      .post('/api/v1/auth/patient/refresh')
+      .post('/api/v1/auth/patients/refresh')
       .set('Cookie', cookie)
       .expect(200);
     expect(staff.refreshToken).toHaveBeenCalledWith('staff-token');

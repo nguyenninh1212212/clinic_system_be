@@ -17,7 +17,7 @@ export class GoogleStrategy extends PassportStrategy(
         configService.get<string>('GOOGLE_CLIENT_SECRET') || 'disabled',
       callbackURL:
         configService.get<string>('GOOGLE_CALLBACK_URL') ||
-        'http://localhost:8000/api/v1/auth/patient/google/callback',
+        'http://localhost:8000/api/v1/auth/patients/google/callback',
     });
   }
 

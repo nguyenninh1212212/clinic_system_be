@@ -11,7 +11,6 @@ import {
   secretDigest,
 } from 'src/core/identity/session.service';
 import { UsersService } from '../users/users.service';
-import { MedicalRegisterDto } from './dto/medical-register.dto';
 
 @Injectable()
 export class AuthService {
@@ -46,10 +45,7 @@ export class AuthService {
     await this.redis.delStrict(key);
     return this.sessions.issue(AccountType.STAFF, user.id, user.authVersion);
   }
-  async registerMedical(dto: MedicalRegisterDto) {
-    const user = await this.users.registerMedical(dto);
-    return this.sessions.publicAccount(user, AccountType.STAFF);
-  }
+
   refreshToken(token: string) {
     return this.sessions.refresh(token, AccountType.STAFF);
   }

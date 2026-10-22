@@ -43,7 +43,7 @@ import {
 } from './dto/social-login.dto';
 
 @ApiTags('Patient Authentication')
-@Controller(['auth/patient', 'auth/patients', 'auth'])
+@Controller(['auth/patients'])
 @UsePipes(
   new ValidationPipe({
     transform: true,
@@ -83,7 +83,7 @@ export class PatientAuthController {
   ) {
     return this.respond(res, await this.accounts.register(body, req.ip));
   }
-  @Post(['refresh', 'refresh-token'])
+  @Post(['refresh'])
   @HttpCode(200)
   refresh(@RefreshToken(AccountType.PATIENT) token: string) {
     return this.accounts.refresh(token);

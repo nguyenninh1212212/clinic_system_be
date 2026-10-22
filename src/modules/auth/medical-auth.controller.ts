@@ -27,7 +27,7 @@ import { LoginDto } from './dto/login.dto';
 import { MedicalRegisterDto } from './dto/medical-register.dto';
 
 @ApiTags('Staff Authentication')
-@Controller(['auth/staff', 'auth/medical'])
+@Controller(['auth/staff'])
 @UsePipes(
   new ValidationPipe({
     transform: true,
@@ -50,17 +50,7 @@ export class MedicalAuthController {
     setRefreshTokenCookie(res, session.refreshToken, AccountType.STAFF);
     return res.json({ accessToken: session.accessToken, user: session.user });
   }
-  @Post('register')
-  @UseGuards(JwtGuard, RolesGuard)
-  @Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
-  @ApiBearerAuth()
-  @ApiOperation({
-    summary: 'Quản trị viên cấp tài khoản nhân sự (không phải tự đăng ký)',
-  })
-  register(@Body() body: MedicalRegisterDto) {
-    return this.authService.registerMedical(body);
-  }
-  @Post(['refresh', 'refresh-token'])
+  @Post(['refresh'])
   @HttpCode(200)
   refresh(@RefreshToken(AccountType.STAFF) token: string) {
     return this.authService.refreshToken(token);
