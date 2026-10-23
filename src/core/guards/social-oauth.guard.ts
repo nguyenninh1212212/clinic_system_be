@@ -3,7 +3,6 @@ import {
   ExecutionContext,
   Injectable,
   ServiceUnavailableException,
-  UnauthorizedException,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { randomBytes } from 'crypto';
@@ -45,8 +44,15 @@ function createSocialOAuthGuard(
           typeof expected !== 'string' ||
           !expected ||
           request.query.state !== expected
-        )
-          throw new UnauthorizedException('OAuth state không hợp lệ');
+        ) {
+          const frontendUrl = (
+            process.env.PATIENT_FRONTEND_URL || 'http://localhost:3001'
+          ).replace(/\/+$/, '');
+          const loginUrl = new URL(`${frontendUrl}/login`);
+          loginUrl.searchParams.set('error', 'oauth_state_invalid');
+          response.redirect(loginUrl.toString());
+          return false;
+        }
       } else {
         request.oauthState = randomBytes(32).toString('hex');
         response.cookie(

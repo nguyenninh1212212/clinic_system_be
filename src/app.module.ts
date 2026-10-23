@@ -1,3 +1,4 @@
+import { AiChatModule } from './modules/ai-chat/ai-chat.module';
 import { IdentityModule } from './core/identity/identity.module';
 import { Logger, Module } from '@nestjs/common';
 import { APP_INTERCEPTOR } from '@nestjs/core';
@@ -50,6 +51,7 @@ const logger = new Logger('Database');
     RequestContextModule,
     RedisModule,
     IdentityModule,
+    AiChatModule,
     PaymentsModule,
     PharmacyModule,
     CommerceWorkflowModule,
