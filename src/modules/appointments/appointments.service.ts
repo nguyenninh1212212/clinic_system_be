@@ -192,8 +192,48 @@ export class AppointmentsService {
           },
         },
 
-        triageResult: true,
-        examination: true,
+        triageResult: {
+          id: true,
+          appointmentId: true,
+          bloodPressure: true,
+          heartRate: true,
+          temperature: true,
+          weight: true,
+          height: true,
+          spo2: true,
+          chiefComplaint: true,
+          triageLevel: true,
+          notes: true,
+          triagedAt: true,
+        },
+        examination: {
+          id: true,
+          appointmentId: true,
+          doctorId: true,
+          diagnosis: true,
+          clinicalNotes: true,
+          icd10Code: true,
+          followUpDate: true,
+          examinedAt: true,
+          prescription: {
+            examinationId: true,
+            id: true,
+            pharmacyStatus: true,
+            notes: true,
+            status: true,
+            validUntil: true,
+            items: {
+              id: true,
+              prescriptionId: true,
+              medicineId: true,
+              quantity: true,
+              dosage: true,
+              frequency: true,
+              duration: true,
+              note: true,
+            },
+          },
+        },
       },
 
       relations: {
@@ -201,8 +241,9 @@ export class AppointmentsService {
         doctor: {
           user: true,
         },
+
         triageResult: true,
-        examination: true,
+        examination: { prescription: { items: true } },
       },
     });
 
