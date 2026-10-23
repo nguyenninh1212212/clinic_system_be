@@ -48,10 +48,6 @@ export class User extends BaseEntity {
 
   @Column({ type: 'enum', enum: UserRole, default: UserRole.STAFF })
   role: UserRole;
-
-  @Column({ name: 'department_id', nullable: true })
-  departmentId: number;
-
   @Column({ name: 'position_id', nullable: true })
   positionId: number;
 

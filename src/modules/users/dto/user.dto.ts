@@ -33,11 +33,6 @@ export class CreateUserDto {
   @IsNotEmpty()
   @IsNumber()
   @Type(() => Number)
-  departmentId: number;
-
-  @IsNotEmpty()
-  @IsNumber()
-  @Type(() => Number)
   positionId: number;
 
   @IsNotEmpty()
@@ -58,11 +53,6 @@ export class UpdateUserDto {
   @IsEnum(UserRole)
   @IsIn(STAFF_ROLES)
   role: UserRole;
-
-  @IsNotEmpty()
-  @IsNumber()
-  @Type(() => Number)
-  departmentId: number;
 
   @IsNotEmpty()
   @IsNumber()
