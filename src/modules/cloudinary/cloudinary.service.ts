@@ -1,7 +1,10 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { v2 as cloudinary, type UploadApiOptions } from 'cloudinary';
 import { Readable } from 'node:stream';
-import { CloudinaryResponse } from './dto/create-cloudinary.dto';
+import {
+  CloudinaryPublicIdResponse,
+  CloudinaryResponse,
+} from './dto/create-cloudinary.dto';
 
 export interface CloudinaryDeleteResponse {
   result: string;
@@ -20,7 +23,9 @@ export class CloudinaryService {
     'text/plain',
   ]);
 
-  uploadAvatar(file: Express.Multer.File): Promise<CloudinaryResponse> {
+  async uploadAvatar(
+    file: Express.Multer.File,
+  ): Promise<CloudinaryPublicIdResponse> {
     this.assertFile(file, 'avatar');
     if (!file.mimetype.startsWith('image/')) {
       throw new BadRequestException('Avatar must be an image file.');
@@ -28,13 +33,14 @@ export class CloudinaryService {
     if (file.size > CloudinaryService.MAX_AVATAR_SIZE) {
       throw new BadRequestException('Avatar must not exceed 5 MB.');
     }
-    return this.uploadFile(file, {
+    const uploadedFile = await this.uploadFile(file, {
       folder: 'clinic/avatars',
       resource_type: 'image',
       transformation: [
         { width: 512, height: 512, crop: 'fill', gravity: 'face' },
       ],
     });
+    return { publicId: uploadedFile.public_id };
   }
 
   uploadDocument(file: Express.Multer.File): Promise<CloudinaryResponse> {

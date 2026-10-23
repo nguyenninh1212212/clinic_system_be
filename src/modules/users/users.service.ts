@@ -1,17 +1,11 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { AuthProvider, UserRole } from 'src/core/enums/commom.enum';
 import { AccountType, STAFF_ROLES } from 'src/core/identity/account-type';
 import { PasswordService } from 'src/core/identity/password.service';
 import { SessionService } from 'src/core/identity/session.service';
 import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
-import { MedicalRegisterDto } from '../auth/dto/medical-register.dto';
-import { Doctor } from '../doctors/entities/doctor.entity';
+import { CloudinaryService } from '../cloudinary/cloudinary.service';
 import { Permission } from '../permissions/entities/permission.entity';
 import {
   ChangePasswordByUserDto,
@@ -38,6 +32,7 @@ export class UsersService {
     private readonly permissionRepository: Repository<Permission>,
     private readonly sessions: SessionService,
     private readonly passwords: PasswordService,
+    private readonly cloudinaryService: CloudinaryService,
     // private readonly storageService: StorageService,
   ) {}
 
@@ -101,7 +96,6 @@ export class UsersService {
     const newUser: User = this.usersRepository.create({
       ...user,
       password: hashedPassword,
-      departmentId: user.departmentId,
       positionId: user.positionId,
     });
     const savedUser = await this.usersRepository.save(newUser);
@@ -132,7 +126,6 @@ export class UsersService {
     }
     await this.usersRepository.update(id, {
       ...user,
-      departmentId: user.departmentId,
       positionId: user.positionId,
     });
 
@@ -184,7 +177,6 @@ export class UsersService {
       avatar: user.avatar,
       isActive: user.isActive,
       createdAt: user.createdAt,
-      departmentId: user.departmentId,
       positionId: user.positionId,
       position: user.position
         ? {
@@ -237,7 +229,6 @@ export class UsersService {
         email: true,
         role: true,
         avatar: true,
-        departmentId: true,
         positionId: true,
         isActive: true,
         createdAt: true,
@@ -259,7 +250,6 @@ export class UsersService {
       fullName: user.fullName,
       email: user.email,
       role: user.role,
-      departmentId: user.departmentId,
       positionId: user.positionId,
       isActive: user.isActive,
       createdAt: user.createdAt,
@@ -320,13 +310,13 @@ export class UsersService {
     return true;
   }
 
-  // async uploadAvatar(avatar: Express.Multer.File, userId: string) {
-  //   // const uploadedAvatar = await this.storageService.uploadFile(avatar, 'users', true, true);
-  //   await this.usersRepository.update(userId, {
-  //     avatar: uploadedAvatar.url,
-  //   });
-  //   return uploadedAvatar.url;
-  // }
+  async uploadAvatar(avatar: Express.Multer.File, userId: string) {
+    const uploadedAvatar = await this.cloudinaryService.uploadAvatar(avatar);
+    await this.usersRepository.update(userId, {
+      avatar: uploadedAvatar.publicId,
+    });
+    return uploadedAvatar;
+  }
 
   private async hashPassword(password: string): Promise<string> {
     return this.passwords.hash(password);
@@ -338,77 +328,5 @@ export class UsersService {
       .addSelect('user.password')
       .where('user.id = :id', { id })
       .getOne();
-  }
-
-  async registerMedical(dto: MedicalRegisterDto): Promise<User> {
-    const email = dto.email.trim().toLowerCase();
-    const password = await this.hashPassword(dto.password);
-    try {
-      return await this.usersRepository.manager.transaction(async (manager) => {
-        const users = manager.getRepository(User);
-        if (await users.existsBy({ email })) {
-          throw new ConflictException('Email đã tồn tại');
-        }
-        if (dto.phone && (await users.existsBy({ phone: dto.phone }))) {
-          throw new ConflictException('Số điện thoại đã tồn tại');
-        }
-        if (
-          dto.doctor &&
-          (await manager
-            .getRepository(Doctor)
-            .existsBy({ licenseNumber: dto.doctor.licenseNumber }))
-        ) {
-          throw new ConflictException('Số chứng chỉ hành nghề đã tồn tại');
-        }
-        const user = await users.save(
-          users.create({
-            email,
-            username: dto.username?.trim().toLowerCase(),
-            password,
-            fullName: dto.fullName,
-            phone: dto.phone,
-            departmentId: dto.departmentId,
-            positionId: dto.positionId,
-            role: dto.doctor ? UserRole.DOCTOR : UserRole.STAFF,
-            isActive: true,
-          }),
-        );
-        const providers = manager.getRepository(UserProvider);
-        await providers.save(
-          providers.create({
-            userId: user.id,
-            provider: AuthProvider.LOCAL,
-            providerId: user.id,
-            providerEmail: email,
-          }),
-        );
-        if (dto.doctor) {
-          const doctors = manager.getRepository(Doctor);
-          await doctors.save(
-            doctors.create({
-              userId: user.id,
-              specialtyId: dto.doctor.specialtyId,
-              licenseNumber: dto.doctor.licenseNumber,
-              degree: dto.doctor.degree,
-              bio: dto.doctor.bio,
-              yearsOfExperience: dto.doctor.yearsOfExperience,
-            }),
-          );
-        }
-        return user;
-      });
-    } catch (error) {
-      const code = (error as { driverError?: { code?: string } }).driverError
-        ?.code;
-      if (code === '23505') {
-        throw new ConflictException(
-          'Email, số điện thoại hoặc chứng chỉ hành nghề đã tồn tại',
-        );
-      }
-      if (code === '23503') {
-        throw new BadRequestException('Vị trí hoặc chuyên khoa không tồn tại');
-      }
-      throw error;
-    }
   }
 }

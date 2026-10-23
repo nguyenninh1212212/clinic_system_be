@@ -31,7 +31,6 @@ export class PositionsService {
       positionCode: position.positionCode,
       positionTitle: position.positionTitle,
       description: position.description,
-      departmentId: position.departmentId,
       level: position.level,
       isActive: position.isActive,
       createdAt: position.createdAt,
@@ -78,7 +77,6 @@ export class PositionsService {
         positionCode: true,
         positionTitle: true,
         description: true,
-        departmentId: true,
         level: true,
         isActive: true,
       },
@@ -121,7 +119,6 @@ export class PositionsService {
         positionCode: true,
         positionTitle: true,
         description: true,
-        departmentId: true,
         level: true,
         isActive: true,
       },
@@ -131,10 +128,6 @@ export class PositionsService {
     return positions.map((p) => this.toResponse(p));
   }
 
-  /**
-   * Lấy chi tiết một vị trí theo ID.
-   * Throws NotFoundException nếu không tìm thấy.
-   */
   async findById(id: number): Promise<IPosition> {
     const position = await this.positionRepository.findOne({ where: { id } });
     if (!position) {

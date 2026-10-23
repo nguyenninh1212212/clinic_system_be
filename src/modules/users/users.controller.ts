@@ -7,7 +7,9 @@ import {
   Put,
   Query,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Roles } from 'src/core/decorators/roles.decorator';
@@ -23,6 +25,7 @@ import {
 } from './dto/user.dto';
 import { UsersService } from './users.service';
 import { JwtPayloadDto } from '../auth/dto/jwt.dto';
+import { FileInterceptor } from '@nestjs/platform-express';
 
 @ApiTags('Users')
 @Controller('users')
@@ -107,10 +110,13 @@ export class UsersController {
       changePasswordDto,
     );
   }
-  // @Post('upload-avatar')
-  // @UseGuards(JwtGuard)
-  // @UseInterceptors(FileInterceptor('file'))
-  // async uploadAvatar(@UploadedFile() file: Express.Multer.File, @Req() req) {
-  //   return await this.usersService.uploadAvatar(file, req.user.id);
-  // }
+  @Post('upload-avatar')
+  @UseGuards(JwtGuard)
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadAvatar(
+    @UploadedFile() file: Express.Multer.File,
+    @Req() req: { user: JwtPayloadDto },
+  ) {
+    return await this.usersService.uploadAvatar(file, req.user.id);
+  }
 }
