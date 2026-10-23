@@ -1,4 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { JwtGuard } from 'src/core/guards/jwt.guard';
 import { CloudinaryController } from './cloudinary.controller';
 import { CloudinaryService } from './cloudinary.service';
 
@@ -9,7 +10,10 @@ describe('CloudinaryController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [CloudinaryController],
       providers: [CloudinaryService],
-    }).compile();
+    })
+      .overrideGuard(JwtGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     controller = module.get<CloudinaryController>(CloudinaryController);
   });

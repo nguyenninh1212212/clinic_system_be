@@ -38,6 +38,7 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { CurrentUserInterceptor } from './core/interceptors/current-user.interceptor';
 import { AuditLogInterceptor } from './core/interceptors/audit-log.interceptor';
 import { BaseEntitySubscriber } from './core/base/base.entity.subscriber';
+import { CloudinaryModule } from './modules/cloudinary/cloudinary.module';
 
 const logger = new Logger('Database');
 
@@ -75,6 +76,7 @@ const logger = new Logger('Database');
     StockTransactionsModule,
     AuditLogsModule,
     UserPatientAccessModule,
+    CloudinaryModule,
 
     TypeOrmModule.forRootAsync({
       inject: [ConfigService],

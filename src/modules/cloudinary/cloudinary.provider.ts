@@ -1,5 +1,4 @@
 // cloudinary.provider.ts
-
 import { v2 as cloudinary } from 'cloudinary';
 
 export const CloudinaryProvider = {
