@@ -1,0 +1,64 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  ForbiddenException,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  UseGuards,
+  UsePipes,
+  ValidationPipe,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { ApiResponse } from '../../core/base/api-response';
+import { PatientJwtGuard } from '../../core/guards/jwt.guard';
+import { AccountType } from '../../core/identity/account-type';
+import { AiChatDto } from './ai-chat.dto';
+import { AiChatService } from './ai-chat.service';
+
+@ApiTags('Patient AI Chat')
+@ApiBearerAuth()
+@Controller('ai/chat')
+@UseGuards(PatientJwtGuard)
+@UsePipes(
+  new ValidationPipe({
+    transform: true,
+    whitelist: true,
+    forbidNonWhitelisted: true,
+  }),
+)
+export class AiChatController {
+  constructor(private readonly chatService: AiChatService) {}
+
+  private owner(req: Request): string {
+    if (req.user?.accountType !== AccountType.PATIENT) {
+      throw new ForbiddenException(
+        'Chỉ tài khoản bệnh nhân được sử dụng trợ lý.',
+      );
+    }
+    return req.user.id;
+  }
+
+  @Post()
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Trao đổi triệu chứng và nhận gợi ý khoa khám' })
+  async chat(@Req() req: Request, @Body() dto: AiChatDto) {
+    return ApiResponse.ok(await this.chatService.chat(this.owner(req), dto));
+  }
+
+  @Delete(':conversationId')
+  @ApiOperation({ summary: 'Xóa phiên trò chuyện với trợ lý' })
+  async reset(
+    @Req() req: Request,
+    @Param('conversationId', new ParseUUIDPipe({ version: '4' }))
+    conversationId: string,
+  ) {
+    return ApiResponse.ok(
+      await this.chatService.reset(this.owner(req), conversationId),
+    );
+  }
+}
