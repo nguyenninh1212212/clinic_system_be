@@ -1,6 +1,14 @@
-import { COMMERCE_EVENTS } from '../../../core/enums/commom.enum';
+import {
+  AppointmentStatus,
+  COMMERCE_EVENTS,
+} from '../../../core/enums/commom.enum';
 
 export interface CommercePayload {
+  appointmentId?: string;
+  doctorId?: string;
+  appointmentStatus?: AppointmentStatus;
+  previousStatus?: AppointmentStatus;
+  appointmentDate?: string;
   invoiceId?: string;
   patientId: string;
   prescriptionId?: string;

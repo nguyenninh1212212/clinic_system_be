@@ -6,6 +6,9 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import dayjs from 'dayjs';
+import { randomUUID } from 'node:crypto';
+import { enqueue } from '../commerce/commerce-workflow/commerce-workflow-outbox.util';
+import type { EntityManager } from 'typeorm';
 import { AppointmentStatus, BookingType } from 'src/core/enums/commom.enum';
 import { RABBITMQ_PATTERNS } from 'src/core/rabbitmq/rabbitmq.patterns';
 import { RabbitMQService } from 'src/core/rabbitmq/rabbitmq.service';
@@ -368,25 +371,36 @@ export class AppointmentsService {
         : patient.patientAccountId === actor.id
           ? BookingType.SELF
           : BookingType.PROXY_FAMILY;
-    const saved = await this.appointmentRepo.save(
-      this.appointmentRepo.create({
-        patientId: dto.patientId,
-        doctorId: dto.doctorId,
-        appointmentDate,
-        notes: dto.notes,
-        bookingType,
-        ...(actor.accountType === AccountType.STAFF
-          ? {
-              bookedByUserId: actor.id,
-              createdBy: actor.id,
-              updatedBy: actor.id,
-            }
-          : {
-              bookedByPatientAccountId: actor.id,
-              createdByPatientAccountId: actor.id,
-              updatedByPatientAccountId: actor.id,
-            }),
-      }),
+    const saved = await this.appointmentRepo.manager.transaction(
+      async (manager) => {
+        const repository = manager.getRepository(Appointment);
+        const appointment = await repository.save(
+          repository.create({
+            patientId: dto.patientId,
+            doctorId: dto.doctorId,
+            appointmentDate,
+            notes: dto.notes,
+            bookingType,
+            ...(actor.accountType === AccountType.STAFF
+              ? {
+                  bookedByUserId: actor.id,
+                  createdBy: actor.id,
+                  updatedBy: actor.id,
+                }
+              : {
+                  bookedByPatientAccountId: actor.id,
+                  createdByPatientAccountId: actor.id,
+                  updatedByPatientAccountId: actor.id,
+                }),
+          }),
+        );
+        await this.enqueueNotification(
+          manager,
+          appointment,
+          'APPOINTMENT.CREATED',
+        );
+        return appointment;
+      },
     );
     this.scheduleAutoCancel(saved.id, saved.appointmentDate);
     this.appointmentServiceGateway.notifyBookingConfirmed(
@@ -503,16 +517,24 @@ export class AppointmentsService {
       throw new ForbiddenException(
         'Chỉ hủy lịch đã đặt của mình trước khi tiếp nhận',
       );
-    const result = await this.appointmentRepo.update(
-      {
-        id,
-        bookedByPatientAccountId: actor.id,
-        status: In([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED]),
-      },
-      { status: AppointmentStatus.CANCELLED },
-    );
-    if (!result.affected)
-      throw new BadRequestException('Trạng thái lịch hẹn đã thay đổi');
+    await this.appointmentRepo.manager.transaction(async (manager) => {
+      const result = await manager.getRepository(Appointment).update(
+        {
+          id,
+          bookedByPatientAccountId: actor.id,
+          status: appointment.status,
+        },
+        { status: AppointmentStatus.CANCELLED },
+      );
+      if (!result.affected)
+        throw new BadRequestException('Trạng thái lịch hẹn đã thay đổi');
+      await this.enqueueNotification(
+        manager,
+        { ...appointment, status: AppointmentStatus.CANCELLED } as Appointment,
+        'APPOINTMENT.UPDATED',
+        appointment.status,
+      );
+    });
     return { id, status: AppointmentStatus.CANCELLED };
   }
 
@@ -541,7 +563,36 @@ export class AppointmentsService {
       ...(dto.status !== undefined ? { status: dto.status } : {}),
       ...(dto.appointmentDate ? { appointmentDate } : {}),
     };
-    await this.appointmentRepo.update(id, updateData);
+    if (
+      dto.status !== undefined &&
+      dto.status !== existing.status &&
+      !VALID_TRANSITIONS[existing.status].includes(dto.status)
+    )
+      throw new BadRequestException(
+        'Không thể chuyển sang trạng thái lịch hẹn này',
+      );
+    await this.appointmentRepo.manager.transaction(async (manager) => {
+      const result = await manager
+        .getRepository(Appointment)
+        .update({ id, status: existing.status }, updateData);
+      if (!result.affected)
+        throw new BadRequestException('Trạng thái lịch hẹn đã thay đổi');
+      if (
+        Object.entries(updateData).some(([key, value]) =>
+          key === 'appointmentDate'
+            ? new Date(value as Date).getTime() !==
+              existing.appointmentDate.getTime()
+            : existing[key] !== value,
+        )
+      ) {
+        await this.enqueueNotification(
+          manager,
+          { ...existing, ...updateData } as Appointment,
+          'APPOINTMENT.UPDATED',
+          existing.status,
+        );
+      }
+    });
     if (dto.appointmentDate) {
       this.scheduleAutoCancel(id, appointmentDate);
     }
@@ -556,18 +607,52 @@ export class AppointmentsService {
     const expectedDate = new Date(expectedAppointmentDate);
     if (Number.isNaN(expectedDate.getTime())) return false;
 
-    const result = await this.appointmentRepo
-      .createQueryBuilder()
-      .update(Appointment)
-      .set({ status: AppointmentStatus.CANCELLED })
-      .where('id = :appointmentId', { appointmentId })
-      .andWhere('appointment_date = :expectedDate', { expectedDate })
-      .andWhere('status IN (:...statuses)', {
-        statuses: [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED],
-      })
-      .execute();
+    return this.appointmentRepo.manager.transaction(async (manager) => {
+      const repository = manager.getRepository(Appointment);
+      const result = await repository
+        .createQueryBuilder()
+        .update(Appointment)
+        .set({ status: AppointmentStatus.CANCELLED })
+        .where('id = :appointmentId', { appointmentId })
+        .andWhere('appointment_date = :expectedDate', { expectedDate })
+        .andWhere('status IN (:...statuses)', {
+          statuses: [AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED],
+        })
+        .execute();
 
-    return (result.affected ?? 0) > 0;
+      if (!(result.affected ?? 0)) return false;
+      const appointment = await repository.findOneByOrFail({
+        id: appointmentId,
+      });
+      await this.enqueueNotification(
+        manager,
+        appointment,
+        'APPOINTMENT.UPDATED',
+      );
+      return true;
+    });
+  }
+
+  private async enqueueNotification(
+    manager: EntityManager,
+    appointment: Appointment,
+    type: 'APPOINTMENT.CREATED' | 'APPOINTMENT.UPDATED',
+    previousStatus?: AppointmentStatus,
+  ) {
+    await enqueue(
+      manager,
+      type,
+      appointment.id,
+      {
+        patientId: appointment.patientId,
+        appointmentId: appointment.id,
+        doctorId: appointment.doctorId,
+        appointmentStatus: appointment.status,
+        previousStatus,
+        appointmentDate: appointment.appointmentDate.toISOString(),
+      },
+      `${type}:${appointment.id}:${randomUUID()}`,
+    );
   }
 
   private scheduleAutoCancel(appointmentId: string, appointmentDate: Date) {
@@ -590,9 +675,22 @@ export class AppointmentsService {
         `Không thể chuyển trạng thái từ "${existing.status}" sang "${dto.status}"`,
       );
     }
-    await this.appointmentRepo.update(id, {
-      status: dto.status,
-      notes: dto.notes ?? existing.notes,
+    await this.appointmentRepo.manager.transaction(async (manager) => {
+      const result = await manager.getRepository(Appointment).update(
+        { id, status: existing.status },
+        {
+          status: dto.status,
+          notes: dto.notes ?? existing.notes,
+        },
+      );
+      if (!result.affected)
+        throw new BadRequestException('Trạng thái lịch hẹn đã thay đổi');
+      await this.enqueueNotification(
+        manager,
+        { ...existing, status: dto.status } as Appointment,
+        'APPOINTMENT.UPDATED',
+        existing.status,
+      );
     });
     return this.findById(id);
   }

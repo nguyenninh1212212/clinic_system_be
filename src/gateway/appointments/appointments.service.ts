@@ -14,8 +14,8 @@ export class AppointmentsService {
   ): void {
     const data = {
       appointment,
-      status: 'CONFIRMED',
-      message: 'Đặt lịch khám thành công',
+      status: appointment.status,
+      message: 'Đã ghi nhận yêu cầu đặt lịch khám',
     };
     console.log('[Socket] Đang phát sự kiện:', {
       event: 'appointment:booking-status',
@@ -35,7 +35,7 @@ export class AppointmentsService {
       userId,
       'notification',
       {
-        title: 'Đặt lịch thành công',
+        title: 'Đã ghi nhận lịch khám',
         ...data,
         type: 'APPOINTMENT',
       },

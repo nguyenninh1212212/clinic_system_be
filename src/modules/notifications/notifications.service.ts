@@ -33,7 +33,16 @@ export class NotificationsService {
   async getNotifications(
     actor: AccountActor,
     query: NotificationQueryDto = new NotificationQueryDto(),
-  ): Promise<{ notifications: Notification[]; unRead: number }> {
+  ): Promise<{
+    notifications: Notification[];
+    unRead: number;
+    pagination: {
+      page: number;
+      limit: number;
+      total: number;
+      totalPages: number;
+    };
+  }> {
     const {
       page = 1,
       limit = 5,
@@ -66,7 +75,7 @@ export class NotificationsService {
         : {}),
     };
 
-    const [notifications, unRead] = await Promise.all([
+    const [notifications, unRead, total] = await Promise.all([
       this.notificationRepository.find({
         where: search
           ? [
@@ -92,8 +101,25 @@ export class NotificationsService {
       this.notificationRepository.count({
         where: { ...recipient, isRead: false },
       }),
+      this.notificationRepository.count({
+        where: search
+          ? [
+              { ...filters, title: ILike(`%${search}%`) },
+              { ...filters, message: ILike(`%${search}%`) },
+            ]
+          : filters,
+      }),
     ]);
-    return { notifications, unRead };
+    return {
+      notifications,
+      unRead,
+      pagination: {
+        page: +page,
+        limit: +limit,
+        total,
+        totalPages: Math.ceil(total / +limit),
+      },
+    };
   }
   async readNotification(
     actor: AccountActor,

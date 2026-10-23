@@ -201,6 +201,8 @@ export enum DispensingStatus {
 }
 
 export const COMMERCE_EVENTS = [
+  'APPOINTMENT.CREATED',
+  'APPOINTMENT.UPDATED',
   'PRESCRIPTION.ISSUED',
   'INVOICE.CREATED',
   'INVOICE.PAID',

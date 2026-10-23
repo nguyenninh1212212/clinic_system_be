@@ -1,3 +1,4 @@
+import { WorkflowNotificationsService } from './workflow-notifications.service';
 import { ConsumedEvent } from './entities/consumed-event.entity';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -14,6 +15,6 @@ import { OutboxEvent } from './entities/outbox-event.entity';
     InventoryModule,
     WebSocketModule,
   ],
-  providers: [CommerceWorkflowService],
+  providers: [CommerceWorkflowService, WorkflowNotificationsService],
 })
 export class CommerceWorkflowModule {}
