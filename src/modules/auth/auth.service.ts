@@ -25,8 +25,8 @@ export class AuthService {
     const value =
       typeof identifier === 'string' ? identifier.trim().toLowerCase() : '';
     const key = `auth:staff:login:${secretDigest(value)}`;
-    // if ((await this.redis.incrementWithExpiry(key, 900)) > 10)
-    //   throw new ForbiddenException('Vui lòng thử lại sau 15 phút');
+    if ((await this.redis.incrementWithExpiry(key, 900)) > 10)
+      throw new ForbiddenException('Vui lòng thử lại sau 15 phút');
     const user = value.includes('@')
       ? await this.users.findByEmail(value)
       : await this.users.findByUsername(value);

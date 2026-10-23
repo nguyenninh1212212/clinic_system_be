@@ -12,19 +12,15 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { Roles } from 'src/core/decorators/roles.decorator';
 import { RefreshToken } from 'src/core/decorators/token.decorator';
-import { UserRole } from 'src/core/enums/commom.enum';
-import { AccountType } from 'src/core/identity/account-type';
 import { JwtGuard } from 'src/core/guards/jwt.guard';
-import { RolesGuard } from 'src/core/guards/roles.guard';
+import { AccountType } from 'src/core/identity/account-type';
 import {
   clearRefreshTokenCookie,
   setRefreshTokenCookie,
 } from 'src/core/utils/cookie.util';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
-import { MedicalRegisterDto } from './dto/medical-register.dto';
 
 @ApiTags('Staff Authentication')
 @Controller(['auth/staff'])

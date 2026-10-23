@@ -110,13 +110,15 @@ export class UsersController {
       changePasswordDto,
     );
   }
-  @Post('upload-avatar')
+  @Post('upload-avatar/:id')
   @UseGuards(JwtGuard)
   @UseInterceptors(FileInterceptor('file'))
   async uploadAvatar(
     @UploadedFile() file: Express.Multer.File,
-    @Req() req: { user: JwtPayloadDto },
+    @Param('id') id: string,
+    @Req()
+    req: { user: JwtPayloadDto },
   ) {
-    return await this.usersService.uploadAvatar(file, req.user.id);
+    return await this.usersService.uploadAvatar(file, id ? id : req.user.id);
   }
 }

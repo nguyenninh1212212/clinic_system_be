@@ -55,6 +55,7 @@ export class SessionService {
         'Tài khoản không hoạt động hoặc không hợp lệ',
       );
     }
+    account.avatar = `${process.env.CLOUDINARY_URL}/${process.env.CLOUDINARY_NAME}/${account.avatar}`;
     return account;
   }
 

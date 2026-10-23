@@ -1,4 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { AuthProvider, UserRole } from 'src/core/enums/commom.enum';
 import { AccountType, STAFF_ROLES } from 'src/core/identity/account-type';
@@ -161,32 +165,24 @@ export class UsersService {
     });
   }
 
-  async findById(id: string): Promise<IUser | null> {
+  async findById(id: string): Promise<IUser> {
     const user = await this.usersRepository.findOne({
       where: { id },
+      select: {
+        id: true,
+        fullName: true,
+        email: true,
+        role: true,
+        avatar: true,
+        isActive: true,
+        createdAt: true,
+      },
       relations: { permissions: true, position: true },
     });
     if (!user) {
-      return null;
+      throw new NotFoundException('Không tìm thấy người dùng');
     }
-    return {
-      id: user.id,
-      fullName: user.fullName,
-      email: user.email,
-      role: user.role,
-      avatar: user.avatar,
-      isActive: user.isActive,
-      createdAt: user.createdAt,
-      positionId: user.positionId,
-      position: user.position
-        ? {
-            positionCode: user.position.positionCode,
-            positionTitle: user.position.positionTitle,
-            description: user.position.description,
-            level: user.position.level,
-          }
-        : undefined,
-    };
+    return user;
   }
 
   async getUserWithPermissions(userId: string) {
@@ -229,17 +225,9 @@ export class UsersService {
         email: true,
         role: true,
         avatar: true,
-        positionId: true,
         isActive: true,
         createdAt: true,
-        position: {
-          positionCode: true,
-          positionTitle: true,
-          description: true,
-          level: true,
-        },
       },
-      relations: { position: true },
       order: { createdAt: 'DESC' },
       skip: offset,
       take: limit,
@@ -253,14 +241,7 @@ export class UsersService {
       positionId: user.positionId,
       isActive: user.isActive,
       createdAt: user.createdAt,
-      position: user.position
-        ? {
-            positionCode: user.position.positionCode,
-            positionTitle: user.position.positionTitle,
-            description: user.position.description,
-            level: user.position.level,
-          }
-        : undefined,
+      avatar: `${process.env.CLOUDINARY_URL}/${process.env.CLOUDINARY_NAME}/${user.avatar}`,
     }));
 
     return {
@@ -311,6 +292,9 @@ export class UsersService {
   }
 
   async uploadAvatar(avatar: Express.Multer.File, userId: string) {
+    const user = await this.findById(userId);
+    if (!user) throw new NotFoundException('Không tìm thấy người dùng');
+    if (user.avatar) await this.cloudinaryService.deleteAvatar(user.avatar);
     const uploadedAvatar = await this.cloudinaryService.uploadAvatar(avatar);
     await this.usersRepository.update(userId, {
       avatar: uploadedAvatar.publicId,
