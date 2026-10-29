@@ -41,7 +41,7 @@ export class SessionService {
       type === AccountType.STAFF
         ? await this.db.getRepository(User).findOne({
             where: { id, isActive: true },
-            relations: { position: true },
+            relations: { position: true, permissions: true },
           })
         : await this.db
             .getRepository(PatientAccount)
@@ -60,6 +60,8 @@ export class SessionService {
   }
 
   publicAccount(account: User | PatientAccount, accountType: AccountType) {
+    const staff =
+      accountType === AccountType.STAFF ? (account as User) : undefined;
     return {
       id: account.id,
       email: account.email ?? '',
@@ -69,10 +71,21 @@ export class SessionService {
       fullName: account.fullName,
       avatar: account.avatar,
       accountType,
-      role:
-        accountType === AccountType.STAFF
-          ? (account as User).role
-          : UserRole.USER,
+      role: accountType === AccountType.STAFF ? staff!.role : UserRole.USER,
+      // The client needs these grants only to decide which navigation to show.
+      // Authorization remains enforced by the API for every request.
+      ...(staff
+        ? {
+            permissions: (staff.permissions || [])
+              .filter((permission) => permission.isActive)
+              .map(({ id, permissionCode, action, resource }) => ({
+                id,
+                permissionCode,
+                action,
+                resource,
+              })),
+          }
+        : {}),
     };
   }
 
@@ -182,10 +195,7 @@ export class SessionService {
     }
   }
 
-  async authenticate(
-    token: string,
-    allowedTypes?: readonly AccountType[],
-  ): Promise<AccountActor> {
+  async authenticate(token: string): Promise<AccountActor> {
     const claims = await this.verify(token, 'ACCESS');
     // if (allowedTypes && !allowedTypes.includes(claims.accountType))
     //   throw new UnauthorizedException(

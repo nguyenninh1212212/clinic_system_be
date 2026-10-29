@@ -233,7 +233,6 @@ export class ExaminationsService {
           licenseNumber: true,
           degree: true,
           yearsOfExperience: true,
-
           user: {
             id: true,
             fullName: true,

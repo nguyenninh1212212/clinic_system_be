@@ -8,8 +8,9 @@ import { AuthProvider, UserRole } from 'src/core/enums/commom.enum';
 import { AccountType, STAFF_ROLES } from 'src/core/identity/account-type';
 import { PasswordService } from 'src/core/identity/password.service';
 import { SessionService } from 'src/core/identity/session.service';
-import { FindOptionsWhere, ILike, In, Repository } from 'typeorm';
+import { Brackets, FindOptionsWhere, In, Repository } from 'typeorm';
 import { CloudinaryService } from '../cloudinary/cloudinary.service';
+import { Doctor } from '../doctors/entities/doctor.entity';
 import { Permission } from '../permissions/entities/permission.entity';
 import {
   ChangePasswordByUserDto,
@@ -96,15 +97,20 @@ export class UsersService {
     if (existingUser) {
       throw new BadRequestException('Email đã tồn tại');
     }
+    const { permissions, ...userDetails } = user;
+    const permissionEntities =
+      permissions === undefined
+        ? undefined
+        : await this.resolvePermissions(permissions);
     const hashedPassword = await this.hashPassword(user.password);
     const newUser: User = this.usersRepository.create({
-      ...user,
+      ...userDetails,
       password: hashedPassword,
       positionId: user.positionId,
     });
+    if (permissionEntities) newUser.permissions = permissionEntities;
     const savedUser = await this.usersRepository.save(newUser);
 
-    // Record local provider
     await this.userProviderRepository.save(
       this.userProviderRepository.create({
         userId: savedUser.id,
@@ -128,10 +134,21 @@ export class UsersService {
     if (!existingUser) {
       throw new BadRequestException('Không tìm thấy người dùng');
     }
+    const { permissions, ...userDetails } = user;
     await this.usersRepository.update(id, {
-      ...user,
+      ...userDetails,
       positionId: user.positionId,
     });
+    if (permissions !== undefined) {
+      const userEntity = await this.usersRepository.findOne({
+        where: { id },
+        relations: { permissions: true },
+      });
+      if (!userEntity)
+        throw new BadRequestException('Không tìm thấy người dùng');
+      userEntity.permissions = await this.resolvePermissions(permissions);
+      await this.usersRepository.save(userEntity);
+    }
 
     await this.sessions.revoke(AccountType.STAFF, id);
     const userData = await this.findById(id);
@@ -146,11 +163,12 @@ export class UsersService {
     if (!existingUser) {
       throw new BadRequestException('Không tìm thấy người dùng');
     }
-    const permissionEntities = await this.permissionRepository.findBy({
-      id: In(permission.permissions),
-    });
+    const permissionEntities = await this.resolvePermissions(
+      permission.permissions,
+    );
     existingUser.permissions = permissionEntities;
     await this.usersRepository.save(existingUser);
+    await this.sessions.revoke(AccountType.STAFF, id);
     const userData = await this.getUserWithPermissions(id);
     if (!userData) {
       throw new BadRequestException('Không tìm thấy người dùng');
@@ -200,38 +218,53 @@ export class UsersService {
   async findWithPagination(
     filter: IUserPaginationFilter,
   ): Promise<IUserPaginationResult> {
-    const { page, limit, search, role, departmentId, positionId, isActive } =
+    const { page, limit, search, role, isDoctor, positionId, isActive } =
       filter;
     const offset = (Number(page) - 1) * Number(limit);
-    const baseFilter = {
-      ...(role && { role: role as UserRole }),
-      ...(departmentId !== undefined && { departmentId }),
-      ...(positionId !== undefined && { positionId }),
-      ...(isActive !== undefined && {
-        isActive: isActive === true || isActive === ('true' as any),
-      }),
-    };
+    const query = this.usersRepository
+      .createQueryBuilder('user')
+      .leftJoin(Doctor, 'doctor', 'doctor.user_id = user.id')
+      .select([
+        'user.id',
+        'user.fullName',
+        'user.email',
+        'user.role',
+        'user.positionId',
+        'user.avatar',
+        'user.isActive',
+        'user.createdAt',
+      ]);
 
-    const [users, total] = await this.usersRepository.findAndCount({
-      where: search
-        ? [
-            { ...baseFilter, fullName: ILike(`%${search}%`) },
-            { ...baseFilter, email: ILike(`%${search}%`) },
-          ]
-        : baseFilter,
-      select: {
-        id: true,
-        fullName: true,
-        email: true,
-        role: true,
-        avatar: true,
-        isActive: true,
-        createdAt: true,
-      },
-      order: { createdAt: 'DESC' },
-      skip: offset,
-      take: limit,
-    });
+    if (role) query.andWhere('user.role = :role', { role: role as UserRole });
+    if (positionId !== undefined)
+      query.andWhere('user.position_id = :positionId', { positionId });
+    if (isActive !== undefined) {
+      query.andWhere('user.is_active = :isActive', {
+        isActive: isActive === true || isActive === ('true' as any),
+      });
+    }
+
+    if (isDoctor !== undefined) {
+      const doctorValue = String(isDoctor).toLowerCase();
+      const hasDoctor = doctorValue === '1' || doctorValue === 'true';
+      query.andWhere(hasDoctor ? 'doctor.id IS NOT NULL' : 'doctor.id IS NULL');
+    }
+
+    if (search) {
+      query.andWhere(
+        new Brackets((searchQuery) => {
+          searchQuery
+            .where('user.full_name ILIKE :search', { search: `%${search}%` })
+            .orWhere('user.email ILIKE :search', { search: `%${search}%` });
+        }),
+      );
+    }
+
+    const [users, total] = await query
+      .orderBy('user.created_at', 'DESC')
+      .skip(offset)
+      .take(limit)
+      .getManyAndCount();
 
     const data: IUser[] = users.map((user) => ({
       id: user.id,
@@ -304,6 +337,30 @@ export class UsersService {
 
   private async hashPassword(password: string): Promise<string> {
     return this.passwords.hash(password);
+  }
+
+  private async resolvePermissions(
+    permissionIds: unknown,
+  ): Promise<Permission[]> {
+    if (
+      !Array.isArray(permissionIds) ||
+      !permissionIds.every(
+        (permissionId): permissionId is number =>
+          typeof permissionId === 'number' && Number.isInteger(permissionId),
+      )
+    )
+      throw new BadRequestException('Danh sách quyền không hợp lệ');
+
+    const ids = [...new Set(permissionIds)];
+    const permissions = ids.length
+      ? await this.permissionRepository.findBy({
+          id: In(ids),
+          isActive: true,
+        })
+      : [];
+    if (permissions.length !== ids.length)
+      throw new BadRequestException('Danh sÃ¡ch quyá»n khÃ´ng há»£p lá»‡');
+    return permissions;
   }
 
   private async findByIdWithPassword(id: string): Promise<User | null> {

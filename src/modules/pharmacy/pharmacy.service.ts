@@ -1,4 +1,4 @@
-import { InvoiceStatus } from '../../core/enums/commom.enum';
+import { InvoiceStatus, ResourceType } from '../../core/enums/commom.enum';
 import {
   ConflictException,
   Injectable,
@@ -28,7 +28,7 @@ export class PharmacyService {
     private readonly dataSource: DataSource,
   ) {}
   async list(actor: CommerceActor, query: CommerceQueryDto) {
-    await this.access.require(actor, 'PHARMACY', 'READ');
+    await this.access.require(actor, ResourceType.PHARMACY, 'READ');
     const repository = this.PharmacyDispensingRepo;
     const dispensings = await repository.find({
       relations: { invoice: { items: true } },
@@ -55,7 +55,7 @@ export class PharmacyService {
     id: string,
     target: 'PREPARING' | 'READY' | 'DISPENSED',
   ) {
-    await this.access.require(actor, 'PHARMACY', 'UPDATE');
+    await this.access.require(actor, ResourceType.PHARMACY, 'UPDATE');
     const known = await this.PharmacyDispensingRepo.findOne({
       where: { id },
       select: { id: true, invoiceId: true },

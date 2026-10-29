@@ -1,40 +1,53 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
-  BadRequestException,
 } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Between, ILike, Repository } from 'typeorm';
-import { NotificationDto, NotificationQueryDto } from './dto/notification.dto';
-import { Notification } from './entities/notification.entity';
+import { randomUUID } from 'crypto';
+import { RedisService } from 'src/core/cache/redis-cache.service';
 import { AccountActor, AccountType } from 'src/core/identity/account-type';
+import { NotificationDto, NotificationQueryDto } from './dto/notification.dto';
+import { StoredNotification } from './notification.types';
+
+const NOTIFICATION_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 @Injectable()
 export class NotificationsService {
-  constructor(
-    @InjectRepository(Notification)
-    private readonly notificationRepository: Repository<Notification>,
-  ) {}
+  constructor(private readonly redis: RedisService) {}
+
   async createNotification(
     notification: NotificationDto,
-  ): Promise<Notification> {
+  ): Promise<StoredNotification> {
     const { recipientId, recipientType, ...content } = notification;
     if (!Object.values(AccountType).includes(recipientType))
-      throw new BadRequestException('Cần loại người nhận');
-    const newNotification = this.notificationRepository.create({
+      throw new BadRequestException('Cáº§n loáº¡i ngÆ°á»i nháº­n');
+
+    const createdAt = new Date();
+    const saved: StoredNotification = {
+      id: randomUUID(),
       ...content,
+      isRead: false,
       userId: recipientType === AccountType.STAFF ? recipientId : null,
       patientAccountId:
         recipientType === AccountType.PATIENT ? recipientId : null,
-    });
-    return this.notificationRepository.save(newNotification);
+      createdAt,
+    };
+    const indexKey = this.indexKey(recipientType, recipientId);
+    await this.redis.setStrict(
+      this.notificationKey(recipientType, recipientId, saved.id),
+      JSON.stringify(saved),
+      NOTIFICATION_TTL_SECONDS,
+    );
+    await this.redis.zAddStrict(indexKey, createdAt.getTime(), saved.id);
+    await this.redis.expireStrict(indexKey, NOTIFICATION_TTL_SECONDS);
+    return saved;
   }
 
   async getNotifications(
     actor: AccountActor,
     query: NotificationQueryDto = new NotificationQueryDto(),
   ): Promise<{
-    notifications: Notification[];
+    notifications: StoredNotification[];
     unRead: number;
     pagination: {
       page: number;
@@ -52,89 +65,97 @@ export class NotificationsService {
       dateFrom,
       dateTo,
     } = query;
-    const skip = (page - 1) * limit;
-    const recipient =
-      actor.accountType === AccountType.STAFF
-        ? { userId: actor.id }
-        : { patientAccountId: actor.id };
-    const filters = {
-      ...recipient,
-      ...(isRead !== undefined && {
-        isRead: isRead === true || isRead === ('true' as any),
+    const indexKey = this.indexKey(actor.accountType, actor.id);
+    const ids = await this.redis.zRangeStrict(indexKey, 0, -1);
+    const items = await Promise.all(
+      ids.map(async (id) => {
+        const raw = await this.redis.getStrict(
+          this.notificationKey(actor.accountType, actor.id, id),
+        );
+        return raw ? (JSON.parse(raw) as StoredNotification) : null;
       }),
-      ...(type && { type }),
-      ...(dateFrom || dateTo
-        ? {
-            createdAt: Between(
-              dateFrom ? new Date(dateFrom) : new Date(0),
-              dateTo
-                ? new Date(`${dateTo}T23:59:59.999`)
-                : new Date('9999-12-31'),
-            ),
-          }
-        : {}),
-    };
+    );
+    const expiredIds = ids.filter((_, index) => !items[index]);
+    await this.redis.zRemStrict(indexKey, ...expiredIds);
 
-    const [notifications, unRead, total] = await Promise.all([
-      this.notificationRepository.find({
-        where: search
-          ? [
-              { ...filters, title: ILike(`%${search}%`) },
-              { ...filters, message: ILike(`%${search}%`) },
-            ]
-          : filters,
-        select: {
-          id: true,
-          userId: true,
-          patientAccountId: true,
-          title: true,
-          message: true,
-          type: true,
-          link: true,
-          isRead: true,
-          createdAt: true,
-        },
-        order: { createdAt: 'DESC' },
-        skip,
-        take: limit,
-      }),
-      this.notificationRepository.count({
-        where: { ...recipient, isRead: false },
-      }),
-      this.notificationRepository.count({
-        where: search
-          ? [
-              { ...filters, title: ILike(`%${search}%`) },
-              { ...filters, message: ILike(`%${search}%`) },
-            ]
-          : filters,
-      }),
-    ]);
+    const expectedRead =
+      isRead === undefined
+        ? undefined
+        : isRead === true || isRead === ('true' as any);
+    const searchTerm = search?.toLocaleLowerCase();
+    const start = dateFrom
+      ? new Date(dateFrom).getTime()
+      : Number.MIN_SAFE_INTEGER;
+    const end = dateTo
+      ? new Date(`${dateTo}T23:59:59.999`).getTime()
+      : Number.MAX_SAFE_INTEGER;
+    const filtered = items.filter((item): item is StoredNotification => {
+      if (!item) return false;
+      const createdAt = new Date(item.createdAt).getTime();
+      return (
+        (expectedRead === undefined || item.isRead === expectedRead) &&
+        (!type || item.type === type) &&
+        (!searchTerm ||
+          item.title.toLocaleLowerCase().includes(searchTerm) ||
+          item.message.toLocaleLowerCase().includes(searchTerm)) &&
+        createdAt >= start &&
+        createdAt <= end
+      );
+    });
+
     return {
-      notifications,
-      unRead,
+      notifications: filtered.slice((page - 1) * limit, page * limit),
+      unRead: items.filter((item) => item && !item.isRead).length,
       pagination: {
         page: +page,
         limit: +limit,
-        total,
-        totalPages: Math.ceil(total / +limit),
+        total: filtered.length,
+        totalPages: Math.ceil(filtered.length / +limit),
       },
     };
   }
+
   async readNotification(
     actor: AccountActor,
-    id: number,
-  ): Promise<Notification> {
-    const recipient =
-      actor.accountType === AccountType.STAFF
-        ? { userId: actor.id }
-        : { patientAccountId: actor.id };
-    const result = await this.notificationRepository.update(
-      { id, ...recipient },
-      { isRead: true },
+    id: string,
+  ): Promise<StoredNotification> {
+    const notification = await this.getOwnedNotification(actor, id);
+    const key = this.notificationKey(actor.accountType, actor.id, id);
+    const ttl = await this.redis.getTTL(key);
+    if (ttl <= 0) throw new NotFoundException('KhÃ´ng tÃ¬m tháº¥y thÃ´ng bÃ¡o');
+    notification.isRead = true;
+    await this.redis.setStrict(key, JSON.stringify(notification), ttl);
+    return notification;
+  }
+
+  async deleteNotification(actor: AccountActor, id: string): Promise<void> {
+    await this.getOwnedNotification(actor, id);
+    await this.redis.delStrict(
+      this.notificationKey(actor.accountType, actor.id, id),
     );
-    if (!result.affected)
-      throw new NotFoundException('Không tìm thấy thông báo');
-    return this.notificationRepository.findOneByOrFail({ id, ...recipient });
+    await this.redis.zRemStrict(this.indexKey(actor.accountType, actor.id), id);
+  }
+
+  private async getOwnedNotification(
+    actor: AccountActor,
+    id: string,
+  ): Promise<StoredNotification> {
+    const raw = await this.redis.getStrict(
+      this.notificationKey(actor.accountType, actor.id, id),
+    );
+    if (!raw) throw new NotFoundException('KhÃ´ng tÃ¬m tháº¥y thÃ´ng bÃ¡o');
+    return JSON.parse(raw) as StoredNotification;
+  }
+
+  private indexKey(type: AccountType, accountId: string): string {
+    return `notifications:${type.toLowerCase()}:${accountId}:index`;
+  }
+
+  private notificationKey(
+    type: AccountType,
+    accountId: string,
+    id: string,
+  ): string {
+    return `notifications:${type.toLowerCase()}:${accountId}:${id}`;
   }
 }

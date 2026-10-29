@@ -18,6 +18,7 @@ import {
   InvoiceItemType,
   InvoiceStatus,
   PurchaseChannel,
+  ResourceType,
 } from '../../core/enums/commom.enum';
 import { validPrescription, vnd } from '../../utils/commerce.utils';
 import { CommerceAccessService } from '../commerce/commerce-access/commerce-access.service';
@@ -74,7 +75,12 @@ export class PurchaseInvoicesService {
       if (!patient) throw new NotFoundException('Không tìm thấy bệnh nhân');
       if (
         dto.purchaseChannel === PurchaseChannel.COUNTER &&
-        (await this.access.allowed(actor, 'INVOICE', 'CREATE', manager))
+        (await this.access.allowed(
+          actor,
+          ResourceType.PHARMACY,
+          'CREATE',
+          manager,
+        ))
       ) {
         await this.access.noDoctor(actor, manager);
       } else await this.access.patient(actor, patient.id, manager);
@@ -149,7 +155,11 @@ export class PurchaseInvoicesService {
   }
 
   async findAll(actor: CommerceActor, query: CommerceQueryDto) {
-    const staff = await this.access.allowed(actor, 'INVOICE', 'READ');
+    const staff = await this.access.allowed(
+      actor,
+      ResourceType.PHARMACY,
+      'READ',
+    );
     const filters: FindOptionsWhere<Invoice> = {
       ...(query.status ? { status: query.status } : {}),
       ...(query.patientId ? { patientId: query.patientId } : {}),

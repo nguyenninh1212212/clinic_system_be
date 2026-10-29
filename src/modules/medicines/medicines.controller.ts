@@ -27,7 +27,13 @@ import { CreateMedicineDto, MedicineQueryDto } from './dto/create-medicine.dto';
 import { UpdateMedicineDto } from './dto/update-medicine.dto';
 import { File } from 'buffer';
 @UseGuards(JwtGuard, RolesGuard)
-@Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.STAFF)
+@Roles(
+  UserRole.ADMIN,
+  UserRole.SUPER_ADMIN,
+  UserRole.MANAGER,
+  UserRole.STAFF,
+  UserRole.DOCTOR,
+)
 @Controller('medicines')
 export class MedicinesController {
   constructor(private readonly medicinesService: MedicinesService) {}

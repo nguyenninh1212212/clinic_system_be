@@ -153,17 +153,20 @@ export class TriageResultsService {
       where: { appointmentId: dto.appointmentId },
     });
     if (existing) {
-      // Update nếu đã có
       await this.triageRepo.update(existing.id, {
         ...dto,
         triagedAt: new Date(),
       });
-      return this.findById(existing.id);
+      return this.triageRepo.findOne({
+        where: { appointmentId: dto.appointmentId },
+      });
     }
-    const saved = await this.triageRepo.save(
+    await this.triageRepo.save(
       this.triageRepo.create({ ...dto, triagedAt: new Date() }),
     );
-    return this.findById(saved.id);
+    return this.triageRepo.findOne({
+      where: { appointmentId: dto.appointmentId },
+    });
   }
 
   async update(id: number, dto: UpdateTriageResultDto) {

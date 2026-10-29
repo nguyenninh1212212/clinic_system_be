@@ -203,6 +203,14 @@ export class InvoicesService {
       { header: 'totalAmount', key: 'totalAmount', width: 16 },
       { header: 'createdAt', key: 'createdAt', width: 24 },
     ];
+    worksheet.views = [{ state: 'frozen', ySplit: 4 }];
+    worksheet.pageSetup = {
+      paperSize: 9,
+      orientation: 'landscape',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+    };
 
     for (const invoice of invoices) {
       for (const item of invoice.items) {
@@ -227,8 +235,346 @@ export class InvoicesService {
       }
     }
 
-    worksheet.getRow(1).font = { bold: true };
+    // Leave the detail rows machine-readable while presenting the file as a
+    // printable invoice report.
+    worksheet.spliceRows(1, 0, [], [], []);
+    worksheet.mergeCells('A1:P1');
+    worksheet.getCell('A1').value = 'BẢNG KÊ HÓA ĐƠN';
+    worksheet.getCell('A1').font = {
+      bold: true,
+      size: 16,
+      color: { argb: 'FFFFFFFF' },
+    };
+    worksheet.getCell('A1').fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FF1F4E78' },
+    };
+    worksheet.getCell('A1').alignment = {
+      horizontal: 'center',
+      vertical: 'middle',
+    };
+    worksheet.getRow(1).height = 30;
+
+    worksheet.mergeCells('A2:P2');
+    worksheet.getCell('A2').value = `Xuất ngày ${new Date().toLocaleString(
+      'vi-VN',
+      {
+        timeZone: 'Asia/Ho_Chi_Minh',
+      },
+    )} • ${invoices.length} hóa đơn`;
+    worksheet.getCell('A2').font = {
+      italic: true,
+      color: { argb: 'FF666666' },
+    };
+    worksheet.getCell('A2').alignment = { horizontal: 'center' };
+
+    const border = {
+      top: { style: 'thin' as const, color: { argb: 'FFD9E2F3' } },
+      left: { style: 'thin' as const, color: { argb: 'FFD9E2F3' } },
+      bottom: { style: 'thin' as const, color: { argb: 'FFD9E2F3' } },
+      right: { style: 'thin' as const, color: { argb: 'FFD9E2F3' } },
+    };
+    const headerRow = worksheet.getRow(4);
+    headerRow.values = [
+      'Mã hóa đơn',
+      'Người mua',
+      'Số điện thoại',
+      'Email',
+      'Địa chỉ',
+      'Mã số thuế',
+      'Mã bệnh nhân',
+      'Ghi chú',
+      'Loại',
+      'Thuốc / dịch vụ',
+      'Mô tả',
+      'Số lượng',
+      'Đơn giá',
+      'Thành tiền',
+      'Tổng hóa đơn',
+      'Ngày lập',
+    ];
+    headerRow.height = 28;
+    headerRow.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF2F75B5' },
+      };
+      cell.alignment = {
+        horizontal: 'center',
+        vertical: 'middle',
+        wrapText: true,
+      };
+      cell.border = border;
+    });
+
+    const currencyColumns = [13, 14, 15];
+    worksheet.eachRow((row, rowNumber) => {
+      if (rowNumber <= 4) return;
+      row.height = 22;
+      row.eachCell((cell, columnNumber) => {
+        cell.border = border;
+        cell.alignment = {
+          vertical: 'middle',
+          wrapText: true,
+          horizontal: currencyColumns.includes(columnNumber) ? 'right' : 'left',
+        };
+        if (rowNumber % 2 === 1) {
+          cell.fill = {
+            type: 'pattern',
+            pattern: 'solid',
+            fgColor: { argb: 'FFF7FBFF' },
+          };
+        }
+      });
+      currencyColumns.forEach((columnNumber) => {
+        row.getCell(columnNumber).numFmt = '#,##0 "₫"';
+      });
+      row.getCell(16).numFmt = 'dd/mm/yyyy HH:mm';
+    });
+
+    const totalRow = worksheet.addRow([]);
+    worksheet.mergeCells(`A${totalRow.number}:N${totalRow.number}`);
+    totalRow.getCell(1).value = 'TỔNG GIÁ TRỊ HÓA ĐƠN';
+    totalRow.getCell(15).value = invoices.reduce(
+      (total, invoice) => total + Number(invoice.totalAmount),
+      0,
+    );
+    totalRow.getCell(15).numFmt = '#,##0 "₫"';
+    totalRow.eachCell((cell) => {
+      cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FF1F4E78' },
+      };
+      cell.border = border;
+    });
+    totalRow.getCell(1).alignment = { horizontal: 'right', vertical: 'middle' };
+    totalRow.height = 24;
+    worksheet.autoFilter = { from: 'A4', to: 'P4' };
     return Buffer.from(await workbook.xlsx.writeBuffer());
+  }
+
+  private addInvoiceDetailSheet(
+    workbook: Workbook,
+    invoice: Invoice,
+    index: number,
+  ) {
+    const sheetName = `HĐ ${invoice.invoiceNumber}`.slice(0, 31);
+    const worksheet = workbook.addWorksheet(
+      sheetName || `Hóa đơn ${index + 1}`,
+      {
+        pageSetup: {
+          paperSize: 9,
+          orientation: 'portrait',
+          fitToPage: true,
+          fitToWidth: 1,
+          fitToHeight: 1,
+          margins: {
+            left: 0.3,
+            right: 0.3,
+            top: 0.35,
+            bottom: 0.35,
+            header: 0.2,
+            footer: 0.2,
+          },
+        },
+        views: [{ showGridLines: false }],
+      },
+    );
+    worksheet.columns = [
+      { width: 7 },
+      { width: 28 },
+      { width: 14 },
+      { width: 18 },
+      { width: 19 },
+    ];
+    const navy = 'FF0F3557';
+    const blue = 'FF1389CC';
+    const light = 'FFF4F8FC';
+    const border = {
+      bottom: { style: 'thin' as const, color: { argb: 'FFD2DCE8' } },
+    };
+    const setText = (cell: string, value: string, bold = false) => {
+      const target = worksheet.getCell(cell);
+      target.value = value;
+      target.font = { name: 'Arial', size: 10, color: { argb: navy }, bold };
+      return target;
+    };
+
+    worksheet.mergeCells('A1:A3');
+    const logo = worksheet.getCell('A1');
+    logo.value = '+';
+    logo.font = {
+      name: 'Arial',
+      size: 26,
+      bold: true,
+      color: { argb: 'FFFFFFFF' },
+    };
+    logo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: blue } };
+    logo.alignment = { horizontal: 'center', vertical: 'middle' };
+
+    worksheet.mergeCells('B1:C1');
+    setText('B1', 'PHÒNG KHÁM ĐA KHOA QUỐC TẾ MEDI CLINIC', true).font = {
+      name: 'Times New Roman',
+      size: 13,
+      bold: true,
+      color: { argb: navy },
+    };
+    worksheet.mergeCells('B2:C2');
+    setText(
+      'B2',
+      `Địa chỉ: ${invoice.patient?.address ?? invoice.buyerAddress ?? '................................'}`,
+    );
+    worksheet.mergeCells('B3:C3');
+    setText(
+      'B3',
+      `Hotline: ${invoice.buyerPhone ?? invoice.patient?.phone ?? '........................'}`,
+    );
+    worksheet.mergeCells('D1:E1');
+    setText('D1', `Mã hóa đơn: ${invoice.invoiceNumber}`).alignment = {
+      horizontal: 'right',
+    };
+    worksheet.mergeCells('D2:E2');
+    setText(
+      'D2',
+      `Ngày: ${(invoice.createdAt ?? new Date()).toLocaleDateString('vi-VN')}`,
+    ).alignment = { horizontal: 'right' };
+    worksheet.mergeCells('A4:E4');
+    worksheet.getCell('A4').border = border;
+
+    worksheet.mergeCells('A6:E6');
+    const title = worksheet.getCell('A6');
+    title.value = 'HÓA ĐƠN';
+    title.font = {
+      name: 'Times New Roman',
+      size: 16,
+      bold: true,
+      color: { argb: navy },
+    };
+    title.alignment = { horizontal: 'center', vertical: 'middle' };
+    worksheet.mergeCells('A7:E7');
+    setText('A7', 'Thông tin thanh toán và hàng hóa / dịch vụ').alignment = {
+      horizontal: 'center',
+    };
+
+    ['A9', 'B9', 'C9', 'D9', 'E9', 'A10', 'B10', 'C10', 'D10', 'E10'].forEach(
+      (cell) => {
+        worksheet.getCell(cell).fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: light },
+        };
+      },
+    );
+    setText('A9', 'Họ và tên:');
+    setText('A10', invoice.patient?.fullName ?? invoice.buyerName, true);
+    setText('B9', 'Mã bệnh nhân:');
+    setText(
+      'B10',
+      invoice.patient?.patientCode ?? invoice.patientId ?? '—',
+      true,
+    );
+    setText('C9', 'Điện thoại:');
+    setText('C10', invoice.patient?.phone ?? invoice.buyerPhone ?? '—', true);
+    setText('D9', 'Email:');
+    worksheet.mergeCells('D10:E10');
+    setText('D10', invoice.buyerEmail ?? invoice.patient?.email ?? '—', true);
+    worksheet.mergeCells('A11:E11');
+    setText('A11', `Ghi chú: ${invoice.notes ?? 'Không có'}`);
+    worksheet.getCell('A11').border = border;
+
+    const header = worksheet.getRow(13);
+    header.values = [
+      'STT',
+      'Hàng hóa / dịch vụ',
+      'Số lượng',
+      'Đơn giá',
+      'Thành tiền',
+    ];
+    header.height = 24;
+    header.eachCell((cell) => {
+      cell.font = {
+        name: 'Arial',
+        size: 10,
+        bold: true,
+        color: { argb: navy },
+      };
+      cell.border = border;
+      cell.alignment = { horizontal: 'center', vertical: 'middle' };
+    });
+
+    const currency = '#,##0 "₫"';
+    let rowNumber = 14;
+    invoice.items.forEach((item, itemIndex) => {
+      const row = worksheet.getRow(rowNumber++);
+      row.values = [
+        itemIndex + 1,
+        item.medicine?.name ?? item.description ?? 'Dịch vụ khác',
+        Number(item.quantity),
+        Number(item.unitPrice),
+        Number(item.lineTotal),
+      ];
+      row.height = 28;
+      row.eachCell((cell, columnNumber) => {
+        cell.font = { name: 'Arial', size: 10, color: { argb: navy } };
+        cell.border = border;
+        cell.alignment = {
+          vertical: 'middle',
+          wrapText: true,
+          horizontal: columnNumber === 2 ? 'left' : 'center',
+        };
+      });
+      row.getCell(4).numFmt = currency;
+      row.getCell(5).numFmt = currency;
+    });
+
+    const totalRow = worksheet.getRow(rowNumber + 1);
+    worksheet.mergeCells(`A${totalRow.number}:D${totalRow.number}`);
+    totalRow.getCell(1).value = 'TỔNG THANH TOÁN';
+    totalRow.getCell(5).value = Number(invoice.totalAmount);
+    totalRow.getCell(5).numFmt = currency;
+    totalRow.height = 26;
+    totalRow.eachCell((cell) => {
+      cell.font = {
+        name: 'Arial',
+        size: 11,
+        bold: true,
+        color: { argb: navy },
+      };
+      cell.fill = {
+        type: 'pattern',
+        pattern: 'solid',
+        fgColor: { argb: 'FFE3F1FB' },
+      };
+      cell.border = border;
+      cell.alignment = { horizontal: 'right', vertical: 'middle' };
+    });
+
+    const signatureRow = totalRow.number + 4;
+    worksheet.mergeCells(`A${signatureRow}:B${signatureRow}`);
+    worksheet.mergeCells(`D${signatureRow}:E${signatureRow}`);
+    setText(`A${signatureRow}`, 'NGƯỜI MUA HÀNG', true).alignment = {
+      horizontal: 'center',
+    };
+    setText(`D${signatureRow}`, 'NHÂN VIÊN THU NGÂN', true).alignment = {
+      horizontal: 'center',
+    };
+    worksheet.mergeCells(`A${signatureRow + 1}:B${signatureRow + 1}`);
+    worksheet.mergeCells(`D${signatureRow + 1}:E${signatureRow + 1}`);
+    setText(`A${signatureRow + 1}`, '(Ký và ghi rõ họ tên)').alignment = {
+      horizontal: 'center',
+    };
+    setText(`D${signatureRow + 1}`, '(Ký và ghi rõ họ tên)').alignment = {
+      horizontal: 'center',
+    };
+    worksheet.mergeCells(`A${signatureRow + 5}:B${signatureRow + 5}`);
+    setText(`A${signatureRow + 5}`, invoice.buyerName, true).alignment = {
+      horizontal: 'center',
+    };
   }
 
   async importFromExcel(buffer: ArrayBuffer, fileName: string) {

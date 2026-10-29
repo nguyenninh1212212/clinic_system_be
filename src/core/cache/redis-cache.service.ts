@@ -15,7 +15,6 @@ export class RedisService implements OnModuleDestroy {
     this.logger.log('Redis disconnected');
   }
 
-  // Authentication must fail closed on Redis failures; cache helpers below remain best effort.
   getStrict(key: string): Promise<string | null> {
     return this.client.get(key);
   }
@@ -24,6 +23,25 @@ export class RedisService implements OnModuleDestroy {
   }
   async delStrict(key: string): Promise<void> {
     await this.client.del(key);
+  }
+  async zAddStrict(key: string, score: number, value: string): Promise<void> {
+    await this.client.zAdd(key, { score, value });
+  }
+  zRangeStrict(key: string, start: number, stop: number): Promise<string[]> {
+    return this.client.zRange(key, start, stop, { REV: true });
+  }
+  async zRemStrict(key: string, ...values: string[]): Promise<void> {
+    if (values.length) await this.client.zRem(key, values);
+  }
+  async zRemRangeByScoreStrict(
+    key: string,
+    min: number,
+    max: number,
+  ): Promise<void> {
+    await this.client.zRemRangeByScore(key, min, max);
+  }
+  async expireStrict(key: string, ttl: number): Promise<void> {
+    await this.client.expire(key, ttl);
   }
   /** Atomically replace a value only if it is unchanged; null consumes it. */
   async compareAndSetStrict(

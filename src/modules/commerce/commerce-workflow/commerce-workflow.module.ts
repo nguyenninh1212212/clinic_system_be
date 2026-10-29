@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { WebSocketModule } from '../../../gateway/websocket/websocket.module';
 import { InventoryModule } from '../../inventory/inventory.module';
 import { PaymentsModule } from '../../payments/payments.module';
+import { NotificationsModule } from '../../notifications/notifications.module';
 import { CommerceWorkflowService } from './commerce-workflow.service';
 import { OutboxEvent } from './entities/outbox-event.entity';
 
@@ -12,6 +13,7 @@ import { OutboxEvent } from './entities/outbox-event.entity';
   imports: [
     TypeOrmModule.forFeature([OutboxEvent, ConsumedEvent]),
     PaymentsModule,
+    NotificationsModule,
     InventoryModule,
     WebSocketModule,
   ],

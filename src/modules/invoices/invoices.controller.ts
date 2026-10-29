@@ -22,6 +22,7 @@ import { JwtGuard } from 'src/core/guards/jwt.guard';
 import type { CommerceActor } from '../commerce/commerce-access/commerce-actor.interface';
 import { CurrentUser } from 'src/core/decorators/current-user.decorator';
 import { CommerceAccessService } from '../commerce/commerce-access/commerce-access.service';
+import { ResourceType } from 'src/core/enums/commom.enum';
 
 @ApiTags('Invoices')
 @Controller('legacy/invoices')
@@ -38,7 +39,7 @@ export class InvoicesController {
     @Body() dto: CreateInvoiceDto,
     @CurrentUser() actor: CommerceActor,
   ) {
-    await this.access.require(actor, 'INVOICE', 'IMPORT');
+    await this.access.require(actor, ResourceType.INVOICE, 'IMPORT');
     return this.invoicesService.create(dto);
   }
 
@@ -47,7 +48,7 @@ export class InvoicesController {
     @Query() query: InvoiceQueryDto,
     @CurrentUser() actor: CommerceActor,
   ) {
-    await this.access.require(actor, 'INVOICE', 'READ');
+    await this.access.require(actor, ResourceType.INVOICE, 'READ');
     return this.invoicesService.findAll(query);
   }
 
@@ -56,7 +57,7 @@ export class InvoicesController {
     @Query() query: ChartQueryDto,
     @CurrentUser() actor: CommerceActor,
   ) {
-    await this.access.require(actor, 'INVOICE', 'READ');
+    await this.access.require(actor, ResourceType.INVOICE, 'READ');
     return AppResponse.ok(await this.invoicesService.getChartData(query));
   }
 
@@ -67,7 +68,7 @@ export class InvoicesController {
     @CurrentUser() actor: CommerceActor,
     @Query('id') id?: string,
   ) {
-    await this.access.require(actor, 'INVOICE', 'EXPORT');
+    await this.access.require(actor, ResourceType.INVOICE, 'EXPORT');
     const buffer = await this.invoicesService.exportToExcel(id);
     response.setHeader(
       'Content-Type',
@@ -82,7 +83,7 @@ export class InvoicesController {
 
   @Get(':id')
   async findOne(@Param('id') id: string, @CurrentUser() actor: CommerceActor) {
-    await this.access.require(actor, 'INVOICE', 'READ');
+    await this.access.require(actor, ResourceType.INVOICE, 'READ');
     return this.invoicesService.findById(id);
   }
 
@@ -101,7 +102,7 @@ export class InvoicesController {
     @UploadedFile() file: { buffer: ArrayBuffer; originalname: string },
     @CurrentUser() actor: CommerceActor,
   ) {
-    await this.access.require(actor, 'INVOICE', 'IMPORT');
+    await this.access.require(actor, ResourceType.INVOICE, 'IMPORT');
     if (!file) throw new BadRequestException('Vui lòng tải lên file Excel');
     return this.invoicesService.importFromExcel(file.buffer, file.originalname);
   }

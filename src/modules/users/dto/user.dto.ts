@@ -1,8 +1,10 @@
 import {
   IsArray,
+  ArrayUnique,
   IsBoolean,
   IsEnum,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -43,6 +45,13 @@ export class CreateUserDto {
   @IsOptional()
   @IsString()
   avatar: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Type(() => Number)
+  permissions?: number[];
 }
 export class UpdateUserDto {
   @IsNotEmpty()
@@ -62,10 +71,20 @@ export class UpdateUserDto {
   @IsNotEmpty()
   @IsBoolean()
   isActive: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Type(() => Number)
+  permissions?: number[];
 }
 export class UpdateUserPermissionDto {
   @IsNotEmpty()
   @IsArray()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Type(() => Number)
   permissions: number[];
 }
 export class ChangePasswordDto {

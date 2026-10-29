@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { CommerceAccessService } from 'src/modules/commerce/commerce-access/commerce-access.service';
+import { ResourceType } from 'src/core/enums/commom.enum';
 
 @Injectable()
 export class ClinicalAccessGuard implements CanActivate {
@@ -65,7 +66,9 @@ export class ClinicalAccessGuard implements CanActivate {
         : null;
       if (exam?.doctor?.userId !== actor.id)
         throw new ForbiddenException('Chỉ bác sĩ phụ trách được tạo đơn');
-    } else if (!(await this.access.allowed(actor, 'PRESCRIPTION', 'READ'))) {
+    } else if (
+      !(await this.access.allowed(actor, ResourceType.PRESCRIPTION, 'READ'))
+    ) {
       const doctor =
         actor.accountType === AccountType.STAFF &&
         (await this.db.getRepository(Doctor).existsBy({ userId: actor.id }));

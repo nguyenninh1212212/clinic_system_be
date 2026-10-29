@@ -8,7 +8,11 @@ import { createHash, randomUUID } from 'crypto';
 import { DataSource, EntityManager, In, Not } from 'typeorm';
 import type { CommerceActor } from '../commerce/commerce-access/commerce-actor.interface';
 import { commerceRecord } from '../commerce/shared/utils/commerce-record.util';
-import { InvoiceStatus, PurchaseChannel } from '../../core/enums/commom.enum';
+import {
+  InvoiceStatus,
+  PurchaseChannel,
+  ResourceType,
+} from '../../core/enums/commom.enum';
 import { enqueue } from '../commerce/commerce-workflow/commerce-workflow-outbox.util';
 import { PurchaseInvoicesService } from '../invoices/purchase-invoices.service';
 import { StockReservationsService } from '../inventory/stock-reservations.service';
@@ -64,7 +68,7 @@ export class PaymentsService {
   }
 
   async pendingRefunds(actor: CommerceActor) {
-    await this.access.require(actor, 'REFUND', 'UPDATE');
+    await this.access.require(actor, ResourceType.REFUND, 'UPDATE');
     const repository = this.db.getRepository(Refund);
     const refunds = await repository.find({
       where: { status: Not('SUCCESS') },
@@ -94,7 +98,12 @@ export class PaymentsService {
 
   async cash(actor: CommerceActor, invoiceId: string) {
     return this.db.transaction(async (manager) => {
-      await this.access.require(actor, 'CASH_PAYMENT', 'CREATE', manager);
+      await this.access.require(
+        actor,
+        ResourceType.CASH_PAYMENT,
+        'CREATE',
+        manager,
+      );
       await this.access.noDoctor(actor, manager);
       const invoice = await this.invoices.lock(manager, invoiceId);
       if (invoice.purchaseChannel !== PurchaseChannel.COUNTER)
@@ -491,7 +500,7 @@ export class PaymentsService {
   }
 
   async processRefund(actor: CommerceActor, id: string) {
-    await this.access.require(actor, 'REFUND', 'UPDATE');
+    await this.access.require(actor, ResourceType.REFUND, 'UPDATE');
     await this.access.noDoctor(actor);
     const repository = this.db.getRepository(Refund);
     const refund = await repository.findOne({

@@ -20,6 +20,13 @@ export interface IUser {
     description: string;
     level: string;
   };
+  permissions?: Array<{
+    id: number;
+    permissionCode: string;
+    action: string;
+    resource: string;
+    isActive: boolean;
+  }>;
 }
 
 export interface IUserPaginationFilter {
@@ -27,7 +34,7 @@ export interface IUserPaginationFilter {
   limit: number;
   search?: string;
   role?: string;
-  departmentId?: number;
+  isDoctor?: number;
   positionId?: number;
   isActive?: boolean;
 }

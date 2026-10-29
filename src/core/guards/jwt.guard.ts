@@ -20,7 +20,7 @@ export class JwtGuard implements CanActivate {
       request.headers.authorization?.split(' ') ?? [];
     if (scheme !== 'Bearer' || !token || extra)
       throw new UnauthorizedException('You should not be here');
-    request.user = await this.sessions.authenticate(token, this.types);
+    request.user = await this.sessions.authenticate(token);
     return true;
   }
 }
@@ -30,5 +30,9 @@ export class PatientJwtGuard extends JwtGuard {
 }
 @Injectable()
 export class AnyAccountJwtGuard extends JwtGuard {
-  protected readonly types = [AccountType.STAFF, AccountType.PATIENT];
+  protected readonly types = [
+    AccountType.STAFF,
+    AccountType.PATIENT,
+    AccountType.DOCTOR,
+  ];
 }

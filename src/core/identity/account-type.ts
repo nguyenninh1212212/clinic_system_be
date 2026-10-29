@@ -4,6 +4,7 @@ export enum AccountType {
   STAFF = 'STAFF',
   PATIENT = 'PATIENT',
   USER = 'USER',
+  DOCTOR = UserRole.DOCTOR,
 }
 
 export const STAFF_ROLES = [

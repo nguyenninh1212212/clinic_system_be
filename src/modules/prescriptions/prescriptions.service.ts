@@ -10,6 +10,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { Workbook } from 'exceljs';
 import { Between, FindOptionsWhere, Not, Repository } from 'typeorm';
 import { Prescription } from './entities/prescription.entity';
 import {
@@ -19,7 +20,10 @@ import {
 } from './dto/create-prescription.dto';
 import { PrescriptionItemsService } from '../prescription_items/prescription_items.service';
 import { NotificationGatewayService } from '../../gateway/notifications/notifications.service';
-import { PharmacyPrescriptionStatus } from 'src/core/enums/commom.enum';
+import {
+  PharmacyPrescriptionStatus,
+  ResourceType,
+} from 'src/core/enums/commom.enum';
 import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
 import { enqueue } from '../commerce/commerce-workflow/commerce-workflow-outbox.util';
 import {
@@ -88,7 +92,7 @@ export class PrescriptionsService {
     }
     if (
       actor.accountType === AccountType.STAFF &&
-      !(await this.access.allowed(actor, 'PRESCRIPTION', 'READ'))
+      !(await this.access.allowed(actor, ResourceType.PHARMACY, 'READ'))
     ) {
       const doctor = await this.prescriptionRepo.manager
         .getRepository(Doctor)
@@ -292,6 +296,9 @@ export class PrescriptionsService {
 
       relations: {
         examination: {
+          doctor: {
+            user: true,
+          },
           appointment: {
             patient: true,
           },
@@ -315,14 +322,22 @@ export class PrescriptionsService {
           diagnosis: true,
           icd10Code: true,
           examinedAt: true,
+          followUpDate: true,
+          doctor: {
+            licenseNumber: true,
+            user: { fullName: true },
+          },
 
           appointment: {
+            id: true,
             patient: {
               id: true,
               fullName: true,
               dateOfBirth: true,
               gender: true,
               phone: true,
+              address: true,
+              identityNumber: true,
             },
           },
         },
@@ -351,6 +366,244 @@ export class PrescriptionsService {
     }
 
     return prescription;
+  }
+
+  async exportToExcel(id: string): Promise<Buffer> {
+    const prescription = await this.findById(id);
+    return this.renderPrescriptionTemplate(prescription);
+  }
+
+  private async renderPrescriptionTemplate(
+    prescription: Prescription,
+  ): Promise<Buffer> {
+    const patient = prescription.examination?.appointment?.patient;
+    const examination = prescription.examination;
+    const doctor = examination?.doctor;
+    const workbook = new Workbook();
+    workbook.creator = 'Medi Clinic';
+    const sheet = workbook.addWorksheet('Đơn thuốc', {
+      pageSetup: {
+        orientation: 'portrait',
+        paperSize: 9,
+        fitToPage: true,
+        fitToWidth: 1,
+        fitToHeight: 1,
+        margins: {
+          left: 0.3,
+          right: 0.3,
+          top: 0.35,
+          bottom: 0.35,
+          header: 0.2,
+          footer: 0.2,
+        },
+      },
+      views: [{ showGridLines: false }],
+    });
+    sheet.columns = [{ width: 6 }, { width: 35 }, { width: 16 }, { width: 48 }];
+    const navy = 'FF0F3557';
+    const blue = 'FF0789CF';
+    const muted = 'FF60758A';
+    const line = { style: 'thin' as const, color: { argb: 'FFD5DEE8' } };
+    const thinBottom = { bottom: line };
+    const date = new Intl.DateTimeFormat('vi-VN').format(
+      new Date(prescription.issuedAt ?? prescription.createdAt),
+    );
+    const age = patient?.dateOfBirth
+      ? new Date().getFullYear() - new Date(patient.dateOfBirth).getFullYear()
+      : '—';
+    const text = (
+      cell: string,
+      value: string,
+      options: { bold?: boolean; size?: number; color?: string } = {},
+    ) => {
+      const target = sheet.getCell(cell);
+      target.value = value;
+      target.font = {
+        name: 'Arial',
+        size: options.size ?? 9,
+        bold: options.bold,
+        color: { argb: options.color ?? navy },
+      };
+      return target;
+    };
+
+    sheet.mergeCells('A1:A3');
+    const logo = sheet.getCell('A1');
+    logo.value = '+';
+    logo.font = {
+      name: 'Arial',
+      size: 26,
+      bold: true,
+      color: { argb: 'FFFFFFFF' },
+    };
+    logo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: blue } };
+    logo.alignment = { horizontal: 'center', vertical: 'middle' };
+    sheet.mergeCells('B1:C1');
+    text('B1', 'PHÒNG KHÁM ĐA KHOA QUỐC TẾ MEDI CLINIC', {
+      bold: true,
+      size: 13,
+    }).font = {
+      name: 'Times New Roman',
+      size: 13,
+      bold: true,
+      color: { argb: navy },
+    };
+    sheet.mergeCells('B2:C2');
+    text(
+      'B2',
+      'Địa chỉ: ........................................................................',
+      { color: muted },
+    );
+    sheet.mergeCells('B3:C3');
+    text(
+      'B3',
+      'Hotline cấp cứu: ............... · Giấy phép hoạt động: ...............',
+      { color: muted },
+    );
+    text('D1', `Mã đơn: #${prescription.id}`, { color: navy }).alignment = {
+      horizontal: 'right',
+    };
+    text('D2', `Ngày: ${date}`, { color: navy }).alignment = {
+      horizontal: 'right',
+    };
+    sheet.mergeCells('A4:D4');
+    sheet.getCell('A4').border = thinBottom;
+
+    sheet.mergeCells('A6:D6');
+    text('A6', 'ĐƠN THUỐC', { bold: true, size: 16 }).font = {
+      name: 'Times New Roman',
+      size: 16,
+      bold: true,
+      color: { argb: navy },
+    };
+    sheet.getCell('A6').alignment = { horizontal: 'center' };
+    sheet.mergeCells('A7:D7');
+    text('A7', '(Dùng cho bệnh nhân điều trị ngoại trú)', { color: muted });
+    sheet.getCell('A7').alignment = { horizontal: 'center' };
+
+    for (let row = 9; row <= 12; row += 1) {
+      for (let col = 1; col <= 4; col += 1) {
+        sheet.getRow(row).getCell(col).fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FFF5F8FC' },
+        };
+      }
+    }
+    text('A9', 'Họ và tên:', { color: muted });
+    text('B9', 'Giới tính / Tuổi:', { color: muted });
+    text('C9', 'Điện thoại:', { color: muted });
+    text('D9', 'Số CCCD/BHYT:', { color: muted });
+    text('A10', patient?.fullName ?? '—', { bold: true, size: 10 });
+    text('B10', `${patient?.gender ?? '—'} · ${age} tuổi`, {
+      bold: true,
+      size: 10,
+    });
+    text('C10', patient?.phone ?? '—', { bold: true, size: 10 });
+    text('D10', patient?.identityNumber ?? '—', { bold: true, size: 10 });
+    sheet.mergeCells('A11:D11');
+    text('A11', `Địa chỉ:  ${patient?.address ?? '—'}`, { color: muted });
+    sheet.mergeCells('A12:D12');
+    text(
+      'A12',
+      `Chẩn đoán:  ${examination?.diagnosis ?? '—'}${examination?.icd10Code ? ` (Mã ICD-10: ${examination.icd10Code})` : ''}`,
+      { bold: true },
+    );
+    sheet.getCell('A12').border = thinBottom;
+
+    const header = sheet.getRow(15);
+    header.values = [
+      'STT',
+      'Tên thuốc / Biệt dược & Hàm lượng',
+      'Số lượng',
+      'Hướng dẫn sử dụng & Liều dùng',
+    ];
+    header.height = 24;
+    header.eachCell((cell) => {
+      cell.font = { name: 'Arial', size: 9, bold: true, color: { argb: navy } };
+      cell.border = thinBottom;
+      cell.alignment = {
+        horizontal: 'left',
+        vertical: 'middle',
+        wrapText: true,
+      };
+    });
+
+    let rowNumber = 16;
+    prescription.items.forEach((item: PrescriptionItem, index: number) => {
+      const row = sheet.getRow(rowNumber++);
+      row.values = [
+        index + 1,
+        item.medicine?.name ?? '—',
+        `${item.quantity} ${item.medicine?.unit ?? ''}`.trim(),
+        [item.dosage, item.frequency, item.duration, item.note]
+          .filter(Boolean)
+          .join(' · '),
+      ];
+      row.height = 46;
+      row.eachCell((cell, column) => {
+        cell.font = {
+          name: 'Arial',
+          size: 9,
+          color: { argb: navy },
+          bold: column === 2 || column === 3,
+        };
+        cell.border = thinBottom;
+        cell.alignment = {
+          vertical: 'top',
+          wrapText: true,
+          horizontal: column === 1 || column === 3 ? 'center' : 'left',
+        };
+      });
+      if (item.medicine?.genericName) {
+        row.getCell(2).value = {
+          richText: [
+            {
+              text: item.medicine.name,
+              font: {
+                name: 'Arial',
+                size: 10,
+                bold: true,
+                color: { argb: navy },
+              },
+            },
+            {
+              text: `\nHoạt chất: ${item.medicine.genericName}`,
+              font: { name: 'Arial', size: 8, color: { argb: muted } },
+            },
+          ],
+        };
+      }
+    });
+
+    const signatureRow = Math.max(rowNumber + 4, 28);
+    sheet.mergeCells(`A${signatureRow}:B${signatureRow}`);
+    sheet.mergeCells(`C${signatureRow}:D${signatureRow}`);
+    text(`A${signatureRow}`, 'Bệnh nhân / Người nhà', {
+      color: muted,
+    }).alignment = { horizontal: 'center' };
+    text(`C${signatureRow}`, `Ngày ${date}\nBác sĩ khám bệnh`, {
+      color: muted,
+    }).alignment = { horizontal: 'center', wrapText: true };
+    sheet.mergeCells(`A${signatureRow + 1}:B${signatureRow + 1}`);
+    sheet.mergeCells(`C${signatureRow + 1}:D${signatureRow + 1}`);
+    text(`A${signatureRow + 1}`, '(Ký và ghi rõ họ tên)', {
+      color: muted,
+    }).alignment = { horizontal: 'center' };
+    text(`C${signatureRow + 1}`, '(Ký và ghi rõ họ tên)', {
+      color: muted,
+    }).alignment = { horizontal: 'center' };
+    sheet.mergeCells(`C${signatureRow + 6}:D${signatureRow + 6}`);
+    text(`C${signatureRow + 6}`, doctor?.user?.fullName ?? '—', {
+      bold: true,
+    }).alignment = { horizontal: 'center' };
+    sheet.mergeCells(`C${signatureRow + 7}:D${signatureRow + 7}`);
+    text(`C${signatureRow + 7}`, `CCHN: ${doctor?.licenseNumber ?? '—'}`, {
+      color: muted,
+      size: 8,
+    }).alignment = { horizontal: 'center' };
+
+    return Buffer.from(await workbook.xlsx.writeBuffer());
   }
 
   async findByExaminationId(examinationId: string) {

@@ -16,7 +16,7 @@ import { UserPatientAccess } from '../../user_patient_access/entities/user-patie
 import { PatientAccount } from '../../patient_accounts/entities/patient-account.entity';
 import { User } from '../../users/entities/user.entity';
 import { Invoice } from '../../invoices/entities/invoice.entity';
-import { Notification } from '../../notifications/entities/notification.entity';
+import { NotificationDto } from '../../notifications/dto/notification.dto';
 import type { CommercePacket } from './commerce-workflow-event.interface';
 
 const statusLabels: Record<AppointmentStatus, string> = {
@@ -37,10 +37,10 @@ export class WorkflowNotificationsService {
   async create(
     manager: EntityManager,
     event: CommercePacket,
-  ): Promise<Notification[]> {
-    const saved: Notification[] = [];
+  ): Promise<NotificationDto[]> {
+    const saved: NotificationDto[] = [];
     const recipients = new Set<string>();
-    const send = async (
+    const send = (
       type: AccountType,
       id: string,
       title: string,
@@ -51,20 +51,14 @@ export class WorkflowNotificationsService {
       const key = `${type}:${id}`;
       if (recipients.has(key)) return;
       recipients.add(key);
-      const repository = manager.getRepository(Notification);
-      saved.push(
-        await repository.save(
-          repository.create({
-            userId: type === AccountType.STAFF ? id : null,
-            patientAccountId: type === AccountType.PATIENT ? id : null,
-            title,
-            message,
-            type: category,
-            link,
-            isRead: false,
-          }),
-        ),
-      );
+      saved.push({
+        recipientId: id,
+        recipientType: type,
+        title,
+        message,
+        type: category,
+        link,
+      });
     };
     const owner = async () => {
       const patient = await manager.getRepository(Patient).findOne({
@@ -99,13 +93,27 @@ export class WorkflowNotificationsService {
         : null;
       if (event.type === 'APPOINTMENT.CREATED') {
         if (doctor)
-          await send(
+          send(
             AccountType.STAFF,
             doctor.userId,
             'Có lịch khám mới',
             `Bạn có lịch khám mới lúc ${when}. Vui lòng kiểm tra và xác nhận.`,
             'APPOINTMENT',
             `/appointments/${appointment.id}`,
+          );
+        const patientRecipients = new Set<string>();
+        const primary = await owner();
+        if (primary) patientRecipients.add(primary);
+        if (appointment.bookedByPatientAccountId)
+          patientRecipients.add(appointment.bookedByPatientAccountId);
+        for (const id of patientRecipients)
+          send(
+            AccountType.PATIENT,
+            id,
+            'Đặt lịch khám thành công',
+            `Lịch khám của bạn đã được ghi nhận lúc ${when}. Chúng tôi sẽ thông báo khi lịch được xác nhận.`,
+            'APPOINTMENT',
+            '/patient/appointments',
           );
       } else {
         const message =
@@ -140,7 +148,7 @@ export class WorkflowNotificationsService {
             patientRecipients.add(booker.id);
         }
         for (const id of patientRecipients)
-          await send(
+          send(
             AccountType.PATIENT,
             id,
             'Cập nhật lịch khám',
@@ -149,7 +157,7 @@ export class WorkflowNotificationsService {
             '/patient/appointments',
           );
         if (doctor && status === AppointmentStatus.CANCELLED)
-          await send(
+          send(
             AccountType.STAFF,
             doctor.userId,
             'Lịch khám đã hủy',
@@ -157,11 +165,24 @@ export class WorkflowNotificationsService {
             'APPOINTMENT',
             `/appointments/${appointment.id}`,
           );
+        if (
+          doctor &&
+          event.payload.previousDoctorId !== undefined &&
+          event.payload.previousDoctorId !== doctorId
+        )
+          send(
+            AccountType.STAFF,
+            doctor.userId,
+            'Bạn được phân công lịch khám',
+            `Bạn được phân công lịch khám lúc ${when}. Vui lòng kiểm tra lịch làm việc.`,
+            'APPOINTMENT',
+            `/appointments/${appointment.id}`,
+          );
       }
     } else if (event.type === 'PRESCRIPTION.ISSUED') {
       const id = await owner();
       if (id)
-        await send(
+        send(
           AccountType.PATIENT,
           id,
           'Đơn thuốc đã được phát hành',
@@ -176,7 +197,16 @@ export class WorkflowNotificationsService {
       });
       if (invoice?.status !== InvoiceStatus.PAID || !invoice.prescriptionId)
         return saved;
-      // Match the permission that actually allows opening the pharmacy work queue.
+      const patientAccountId = await owner();
+      if (patientAccountId)
+        send(
+          AccountType.PATIENT,
+          patientAccountId,
+          'Thanh toán hóa đơn thành công',
+          `Hóa đơn ${invoice.invoiceNumber} đã được thanh toán thành công.`,
+          'INVOICE',
+          `/invoices/${invoice.id}`,
+        );
       const pharmacy = await manager.getRepository(User).find({
         where: {
           isActive: true,
@@ -189,7 +219,7 @@ export class WorkflowNotificationsService {
         select: { id: true },
       });
       for (const staff of pharmacy)
-        await send(
+        send(
           AccountType.STAFF,
           staff.id,
           'Hóa đơn thuốc đã thanh toán',

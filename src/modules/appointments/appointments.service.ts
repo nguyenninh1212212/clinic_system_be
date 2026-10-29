@@ -580,8 +580,7 @@ export class AppointmentsService {
       if (
         Object.entries(updateData).some(([key, value]) =>
           key === 'appointmentDate'
-            ? new Date(value as Date).getTime() !==
-              existing.appointmentDate.getTime()
+            ? new Date(value).getTime() !== existing.appointmentDate.getTime()
             : existing[key] !== value,
         )
       ) {
@@ -590,6 +589,9 @@ export class AppointmentsService {
           { ...existing, ...updateData } as Appointment,
           'APPOINTMENT.UPDATED',
           existing.status,
+          dto.doctorId !== undefined && dto.doctorId !== existing.doctorId
+            ? existing.doctorId
+            : undefined,
         );
       }
     });
@@ -638,6 +640,7 @@ export class AppointmentsService {
     appointment: Appointment,
     type: 'APPOINTMENT.CREATED' | 'APPOINTMENT.UPDATED',
     previousStatus?: AppointmentStatus,
+    previousDoctorId?: string,
   ) {
     await enqueue(
       manager,
@@ -649,6 +652,7 @@ export class AppointmentsService {
         doctorId: appointment.doctorId,
         appointmentStatus: appointment.status,
         previousStatus,
+        previousDoctorId,
         appointmentDate: appointment.appointmentDate.toISOString(),
       },
       `${type}:${appointment.id}:${randomUUID()}`,

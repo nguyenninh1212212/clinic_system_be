@@ -5,6 +5,7 @@ import { JwtGuard } from 'src/core/guards/jwt.guard';
 import type { CommerceActor } from 'src/modules/commerce/commerce-access/commerce-actor.interface';
 import { DataSource } from 'typeorm';
 import { CommerceAccessService } from './commerce-access.service';
+import { ResourceType } from 'src/core/enums/commom.enum';
 
 @Controller('commerce')
 @UseGuards(JwtGuard)
@@ -19,12 +20,12 @@ export class CommerceAccessController {
       .existsBy({ userId: actor.id });
     const [cash, pharmacyRead, pharmacyWrite, price, refund, invoiceCreate] =
       await Promise.all([
-        this.access.allowed(actor, 'CASH_PAYMENT', 'CREATE'),
-        this.access.allowed(actor, 'PHARMACY', 'READ'),
-        this.access.allowed(actor, 'PHARMACY', 'UPDATE'),
-        this.access.allowed(actor, 'MEDICINE_PRICE', 'UPDATE'),
-        this.access.allowed(actor, 'REFUND', 'UPDATE'),
-        this.access.allowed(actor, 'INVOICE', 'CREATE'),
+        this.access.allowed(actor, ResourceType.CASH_PAYMENT, 'CREATE'),
+        this.access.allowed(actor, ResourceType.PHARMACY, 'READ'),
+        this.access.allowed(actor, ResourceType.PHARMACY, 'UPDATE'),
+        this.access.allowed(actor, ResourceType.MEDICINE_PRICE, 'UPDATE'),
+        this.access.allowed(actor, ResourceType.REFUND, 'UPDATE'),
+        this.access.allowed(actor, ResourceType.INVOICE, 'CREATE'),
       ]);
     return {
       cash: cash && !doctor,

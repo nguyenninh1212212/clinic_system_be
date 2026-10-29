@@ -15,7 +15,7 @@ import {
   MedicineQueryDto,
   UpdateMedicineDto,
 } from './dto/create-medicine.dto';
-import { MedicineCategory } from 'src/core/enums/commom.enum';
+import { MedicineCategory, ResourceType } from 'src/core/enums/commom.enum';
 
 @Injectable()
 export class MedicinesService {
@@ -134,7 +134,7 @@ export class MedicinesService {
 
   async create(dto: CreateMedicineDto, actor: CommerceActor) {
     this.assertSellingPrice(dto.sellingPrice);
-    await this.access.require(actor, 'MEDICINE_PRICE', 'UPDATE');
+    await this.access.require(actor, ResourceType.MEDICINE_PRICE, 'UPDATE');
     const existing = await this.medicineRepo.findOne({
       where: {
         name: dto.name,
@@ -173,7 +173,7 @@ export class MedicinesService {
     fileName: string,
     actor: CommerceActor,
   ) {
-    await this.access.require(actor, 'MEDICINE_PRICE', 'UPDATE');
+    await this.access.require(actor, ResourceType.MEDICINE_PRICE, 'UPDATE');
     if (!/\.xlsx$/i.test(fileName)) {
       throw new BadRequestException('Chỉ hỗ trợ file Excel có định dạng .xlsx');
     }

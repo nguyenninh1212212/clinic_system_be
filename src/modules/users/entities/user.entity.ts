@@ -1,5 +1,3 @@
-import { Notification } from 'src/modules/notifications/entities/notification.entity';
-
 import {
   Check,
   Column,
@@ -68,11 +66,6 @@ export class User extends BaseEntity {
     inverseJoinColumn: { name: 'permission_id', referencedColumnName: 'id' },
   })
   permissions: Permission[];
-
-  @OneToMany(() => Notification, (notification) => notification.user, {
-    eager: false,
-  })
-  notifications: Notification[];
 
   @OneToMany(() => UserProvider, (provider) => provider.user, {
     cascade: true,

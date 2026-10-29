@@ -8,7 +8,7 @@ import { UserPatientAccess } from '../../user_patient_access/entities/user-patie
 import { PatientAccount } from '../../patient_accounts/entities/patient-account.entity';
 import { User } from '../../users/entities/user.entity';
 import { Invoice } from '../../invoices/entities/invoice.entity';
-import { Notification } from '../../notifications/entities/notification.entity';
+import { NotificationDto } from '../../notifications/dto/notification.dto';
 import { WorkflowNotificationsService } from './workflow-notifications.service';
 import type { CommercePacket } from './commerce-workflow-event.interface';
 
@@ -16,7 +16,7 @@ import type { CommercePacket } from './commerce-workflow-event.interface';
 describe('Workflow notification recipients', () => {
   const service = new WorkflowNotificationsService();
   let manager: EntityManager;
-  let saved: Partial<Notification>[];
+  let saved: NotificationDto[];
   let patient: jest.Mock;
   let grant: jest.Mock;
   let booker: jest.Mock;
@@ -72,16 +72,6 @@ describe('Workflow notification recipients', () => {
       [User, { find: staff }],
       [Invoice, { findOneBy: invoice }],
       [Appointment, { findOneBy: appointment }],
-      [
-        Notification,
-        {
-          create: (value: Partial<Notification>) => value,
-          save: (value: Partial<Notification>) => {
-            saved.push(value);
-            return Promise.resolve({ ...value, id: saved.length });
-          },
-        },
-      ],
     ]);
     manager = {
       getRepository: (entity: unknown) => repositories.get(entity),
@@ -89,11 +79,11 @@ describe('Workflow notification recipients', () => {
   });
 
   it('sends a new booking to the assigned doctor login, not the doctor entity ID', async () => {
-    await service.create(manager, packet('APPOINTMENT.CREATED'));
-    expect(saved).toHaveLength(1);
+    saved = await service.create(manager, packet('APPOINTMENT.CREATED'));
+    expect(saved).toHaveLength(3);
     expect(saved[0]).toMatchObject({
-      userId: 'doctor-login',
-      patientAccountId: null,
+      recipientId: 'doctor-login',
+      recipientType: 'STAFF',
       type: 'APPOINTMENT',
       link: '/appointments/visit-1',
     });
@@ -102,51 +92,68 @@ describe('Workflow notification recipients', () => {
   });
 
   it('sends a confirmation to the primary patient account and the booking account', async () => {
-    await service.create(
+    saved = await service.create(
       manager,
       packet('APPOINTMENT.UPDATED', {
         appointmentStatus: AppointmentStatus.CONFIRMED,
       }),
     );
-    expect(saved.map((item) => item.patientAccountId)).toEqual([
+    expect(saved.map((item) => item.recipientId)).toEqual([
       'primary-account',
       'booking-delegate',
     ]);
-    expect(saved.every((item) => item.userId === null)).toBe(true);
+    expect(saved.every((item) => item.recipientType === 'PATIENT')).toBe(true);
     expect(saved[0].message).toContain('đã được xác nhận');
+  });
+
+  it('notifies the newly assigned doctor when the appointment doctor changes', async () => {
+    saved = await service.create(
+      manager,
+      packet('APPOINTMENT.UPDATED', {
+        appointmentStatus: AppointmentStatus.PENDING,
+        doctorId: 'doctor-record',
+        previousDoctorId: 'previous-doctor-record',
+      }),
+    );
+    expect(saved.some((item) => item.recipientId === 'doctor-login')).toBe(
+      true,
+    );
+    expect(
+      saved.some((item) => item.title === 'Bạn được phân công lịch khám'),
+    ).toBe(true);
   });
 
   it('deduplicates the primary account when it also booked the visit', async () => {
     booker.mockResolvedValue({ id: 'primary-account' });
-    await service.create(manager, packet('APPOINTMENT.UPDATED'));
+    saved = await service.create(manager, packet('APPOINTMENT.UPDATED'));
     expect(saved).toHaveLength(1);
   });
 
   it('notifies both the doctor and patient accounts about a cancellation', async () => {
-    await service.create(
+    saved = await service.create(
       manager,
       packet('APPOINTMENT.UPDATED', {
         appointmentStatus: AppointmentStatus.CANCELLED,
       }),
     );
     expect(saved).toHaveLength(3);
-    expect(saved.some((item) => item.userId === 'doctor-login')).toBe(true);
+    expect(saved.some((item) => item.recipientId === 'doctor-login')).toBe(
+      true,
+    );
   });
 
   it('stops sending schedule updates to a delegate whose access was revoked', async () => {
     grant.mockResolvedValue(false);
-    await service.create(manager, packet('APPOINTMENT.UPDATED'));
-    expect(saved.map((item) => item.patientAccountId)).toEqual([
-      'primary-account',
-    ]);
+    saved = await service.create(manager, packet('APPOINTMENT.UPDATED'));
+    expect(saved.map((item) => item.recipientId)).toEqual(['primary-account']);
   });
 
   it('sends issued prescriptions only to the verified primary account, never to a booking-only delegate', async () => {
-    await service.create(manager, packet('PRESCRIPTION.ISSUED'));
+    saved = await service.create(manager, packet('PRESCRIPTION.ISSUED'));
     expect(saved).toHaveLength(1);
     expect(saved[0]).toMatchObject({
-      userId: null,
-      patientAccountId: 'primary-account',
+      recipientType: 'PATIENT',
+      recipientId: 'primary-account',
       type: 'PRESCRIPTION',
     });
     expect(booker).not.toHaveBeenCalled();
@@ -164,19 +171,28 @@ describe('Workflow notification recipients', () => {
 
   it('does not guess an account if patient ownership is not verified', async () => {
     patient.mockResolvedValue(null);
-    await service.create(manager, packet('PRESCRIPTION.ISSUED'));
+    saved = await service.create(manager, packet('PRESCRIPTION.ISSUED'));
     expect(saved).toEqual([]);
   });
 
   it('notifies pharmacy staff only after the medicine invoice is paid', async () => {
-    await service.create(manager, packet('INVOICE.PAID'));
-    expect(saved).toHaveLength(1);
-    expect(saved[0]).toMatchObject({
-      userId: 'pharmacist-login',
-      patientAccountId: null,
-      type: 'PHARMACY',
-      link: '/pharmacy',
-    });
+    saved = await service.create(manager, packet('INVOICE.PAID'));
+    expect(saved).toHaveLength(2);
+    expect(saved).toContainEqual(
+      expect.objectContaining({
+        recipientId: 'primary-account',
+        type: 'INVOICE',
+        link: '/invoices/invoice-1',
+      }),
+    );
+    expect(saved).toContainEqual(
+      expect.objectContaining({
+        recipientId: 'pharmacist-login',
+        recipientType: 'STAFF',
+        type: 'PHARMACY',
+        link: '/pharmacy',
+      }),
+    );
     expect(staff).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -188,14 +204,14 @@ describe('Workflow notification recipients', () => {
         }),
       }),
     );
-    expect(saved[0].message).toContain('INV-001');
+    expect(saved.some((item) => item.message?.includes('INV-001'))).toBe(true);
   });
 
   it.each(['PENDING_PAYMENT', 'CANCELLED', 'REFUND_PENDING'])(
     'does not report %s as a successful payment',
     async (status) => {
       invoice.mockResolvedValue({ status, prescriptionId: 'rx-1' });
-      await service.create(manager, packet('INVOICE.PAID'));
+      saved = await service.create(manager, packet('INVOICE.PAID'));
       expect(saved).toEqual([]);
       expect(staff).not.toHaveBeenCalled();
     },
@@ -203,7 +219,7 @@ describe('Workflow notification recipients', () => {
 
   it('does not send medicine payment alerts for invoices without a prescription', async () => {
     invoice.mockResolvedValue({ status: 'PAID', prescriptionId: null });
-    await service.create(manager, packet('INVOICE.PAID'));
+    saved = await service.create(manager, packet('INVOICE.PAID'));
     expect(saved).toEqual([]);
   });
 
@@ -213,8 +229,13 @@ describe('Workflow notification recipients', () => {
       doctorId: null,
       appointmentDate: new Date(),
     });
-    await service.create(manager, packet('APPOINTMENT.CREATED'));
+    saved = await service.create(manager, packet('APPOINTMENT.CREATED'));
     expect(doctor).not.toHaveBeenCalled();
-    expect(saved).toEqual([]);
+    expect(saved).toEqual([
+      expect.objectContaining({
+        recipientId: 'primary-account',
+        type: 'APPOINTMENT',
+      }),
+    ]);
   });
 });

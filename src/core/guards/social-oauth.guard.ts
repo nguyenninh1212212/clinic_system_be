@@ -54,7 +54,7 @@ function createSocialOAuthGuard(
             response.clearCookie(`patient_oauth_link_${strategy}`, {
               httpOnly: true,
               secure: production,
-              sameSite: (production ? 'none' : 'lax') as 'none' | 'lax',
+              sameSite: production ? 'none' : 'lax',
               path: '/api/v1/auth/patients',
             });
             const frontendUrl =

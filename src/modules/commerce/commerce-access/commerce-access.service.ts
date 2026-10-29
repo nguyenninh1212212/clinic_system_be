@@ -3,15 +3,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ResourceType, UserRole } from 'src/core/enums/commom.enum';
 import { AccountType } from 'src/core/identity/account-type';
-import { UserPatientAccessService } from '../../user_patient_access/user-patient-access.service';
-import { UserRole } from 'src/core/enums/commom.enum';
 import { Doctor } from 'src/modules/doctors/entities/doctor.entity';
 import { Invoice } from 'src/modules/invoices/entities/invoice.entity';
-import { Patient } from 'src/modules/patients/entities/patient.entity';
 import { Prescription } from 'src/modules/prescriptions/entities/prescription.entity';
 import { User } from 'src/modules/users/entities/user.entity';
 import { DataSource, EntityManager } from 'typeorm';
+import { UserPatientAccessService } from '../../user_patient_access/user-patient-access.service';
 import { CommerceActor } from './commerce-actor.interface';
 
 @Injectable()
@@ -23,7 +22,7 @@ export class CommerceAccessService {
 
   async allowed(
     actor: CommerceActor,
-    resource: string,
+    resource: ResourceType,
     action: string,
     manager = this.db.manager,
   ): Promise<boolean> {
@@ -37,15 +36,13 @@ export class CommerceAccessService {
       [UserRole.ADMIN, UserRole.SUPER_ADMIN].includes(user.role) ||
       !!user.permissions?.some(
         (p) =>
-          p.isActive &&
-          String(p.resource) === resource &&
-          String(p.action) === action,
+          p.isActive && p.resource === resource && String(p.action) === action,
       )
     );
   }
   async require(
     actor: CommerceActor,
-    resource: string,
+    resource: ResourceType,
     action: string,
     manager = this.db.manager,
   ): Promise<void> {
@@ -74,8 +71,6 @@ export class CommerceAccessService {
     );
   }
   async profileIds(actor: CommerceActor, manager = this.db.manager) {
-    if (actor.accountType !== AccountType.PATIENT)
-      throw new ForbiddenException('Không có quyền xem hồ sơ bệnh nhân');
     return this.profiles.profileIds(actor.id, undefined, manager);
   }
   async invoice(
@@ -85,7 +80,7 @@ export class CommerceAccessService {
     manager = this.db.manager,
   ): Promise<void> {
     if (!invoice) throw new NotFoundException('Không tìm thấy hóa đơn');
-    if (!(await this.allowed(actor, 'INVOICE', action, manager)))
+    if (!(await this.allowed(actor, ResourceType.PHARMACY, action, manager)))
       await this.patient(actor, invoice.patientId, manager);
   }
   async prescription(
@@ -117,7 +112,12 @@ export class CommerceAccessService {
       if (actor.accountType !== AccountType.STAFF || doctorUserId !== actor.id)
         throw new ForbiddenException('Chỉ bác sĩ phụ trách được sửa đơn');
     } else if (
-      !(await this.allowed(actor, 'PRESCRIPTION', 'READ', manager)) &&
+      !(await this.allowed(
+        actor,
+        ResourceType.PRESCRIPTION,
+        'READ',
+        manager,
+      )) &&
       !(actor.accountType === AccountType.STAFF && doctorUserId === actor.id)
     ) {
       await this.patient(actor, patientId, manager);

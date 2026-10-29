@@ -11,7 +11,6 @@ import { AnyAccountJwtGuard } from 'src/core/guards/jwt.guard';
 import { NotificationsService } from './notifications.service';
 import { NotificationQueryDto } from './dto/notification.dto';
 import { AccountActor } from 'src/core/identity/account-type';
-import { JwtPayloadDto } from '../auth/dto/jwt.dto';
 
 @Controller('notifications')
 export class NotificationsController {
@@ -29,7 +28,7 @@ export class NotificationsController {
   @Put('/:id/read')
   async readNotification(
     @Req() req: { user: AccountActor },
-    @Param('id') id: number,
+    @Param('id') id: string,
   ) {
     return this.notificationsService.readNotification(req.user, id);
   }

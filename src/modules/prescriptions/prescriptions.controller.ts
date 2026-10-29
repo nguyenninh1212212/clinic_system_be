@@ -7,10 +7,12 @@ import {
   Param,
   Delete,
   Query,
+  Res,
   UseGuards,
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { AnyAccountJwtGuard } from 'src/core/guards/jwt.guard';
 import { ClinicalAccessGuard } from '../../core/guards/clinical-access.guard';
 import { CurrentUser } from 'src/core/decorators/current-user.decorator';
@@ -59,6 +61,20 @@ export class PrescriptionsController {
     return this.prescriptionsService
       .getChartData(query)
       .then((data) => AppResponse.ok(data));
+  }
+
+  @Get(':id/export')
+  async exportToExcel(@Param('id') id: string, @Res() response: Response) {
+    const buffer = await this.prescriptionsService.exportToExcel(id);
+    response.setHeader(
+      'Content-Type',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    );
+    response.setHeader(
+      'Content-Disposition',
+      `attachment; filename="prescription-${id}.xlsx"`,
+    );
+    response.end(buffer);
   }
 
   @Get(':id')

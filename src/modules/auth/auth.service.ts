@@ -56,6 +56,17 @@ export class AuthService {
     const user = await this.users.findById(id);
     if (!user)
       throw new UnauthorizedException('Không tìm thấy tài khoản nhân sự');
-    return { ...user, accountType: AccountType.STAFF };
+    return {
+      ...user,
+      accountType: AccountType.STAFF,
+      permissions: (user.permissions || [])
+        .filter((permission) => permission.isActive)
+        .map(({ id, permissionCode, action, resource }) => ({
+          id,
+          permissionCode,
+          action,
+          resource,
+        })),
+    };
   }
 }

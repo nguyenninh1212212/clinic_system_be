@@ -46,7 +46,7 @@ export class UsersController {
     @Query('limit') limit: number = 10,
     @Query('search') search?: string,
     @Query('role') role?: UserRole,
-    @Query('departmentId') departmentId?: number,
+    @Query('isDoctor') isDoctor?: number,
     @Query('positionId') positionId?: number,
     @Query('isActive') isActive?: boolean,
   ) {
@@ -55,7 +55,7 @@ export class UsersController {
       limit,
       search,
       role,
-      departmentId,
+      isDoctor,
       positionId,
       isActive,
     });

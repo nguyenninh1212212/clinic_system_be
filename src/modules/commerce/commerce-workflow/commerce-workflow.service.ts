@@ -1,5 +1,6 @@
 import { WorkflowNotificationsService } from './workflow-notifications.service';
-import type { Notification } from '../../notifications/entities/notification.entity';
+import type { NotificationDto } from '../../notifications/dto/notification.dto';
+import { NotificationsService } from '../../notifications/notifications.service';
 import { AccountType } from 'src/core/identity/account-type';
 import { AccessStatus, PatientAccessLevel } from 'src/core/enums/commom.enum';
 import type { CommercePacket } from './commerce-workflow-event.interface';
@@ -53,6 +54,7 @@ export class CommerceWorkflowService implements OnModuleInit, OnModuleDestroy {
     private readonly stock: StockReservationsService,
     private readonly sockets: WebSocketService,
     private readonly notifications: WorkflowNotificationsService,
+    private readonly notificationStore: NotificationsService,
   ) {}
   onModuleInit() {
     this.timer = setInterval(() => void this.tick(), 5000);
@@ -107,7 +109,7 @@ export class CommerceWorkflowService implements OnModuleInit, OnModuleDestroy {
       !event.payload?.patientId
     )
       throw new Error('Invalid commerce event');
-    const inbox: Notification[] = [];
+    const inbox: NotificationDto[] = [];
     await this.db.transaction(async (manager) => {
       const inserted = await manager
         .getRepository(ConsumedEvent)
@@ -150,13 +152,16 @@ export class CommerceWorkflowService implements OnModuleInit, OnModuleDestroy {
       }
       inbox.push(...(await this.notifications.create(manager, event)));
     });
-    // Persist first, emit only after commit, and route by account type + account ID.
+    // Persist in Redis only after the business transaction commits, then emit.
     for (const notification of inbox) {
-      const type = notification.userId
-        ? AccountType.STAFF
-        : AccountType.PATIENT;
-      const id = notification.userId ?? notification.patientAccountId!;
-      await this.sockets.emitToAccount(type, id, 'notification', notification);
+      const saved =
+        await this.notificationStore.createNotification(notification);
+      await this.sockets.emitToAccount(
+        notification.recipientType,
+        notification.recipientId,
+        'notification',
+        saved,
+      );
     }
     if (event.type.startsWith('APPOINTMENT.')) return;
     if (!event.payload.patientId) return;
@@ -222,7 +227,7 @@ export class CommerceWorkflowService implements OnModuleInit, OnModuleDestroy {
       );
     if (event.type.startsWith('PHARMACY.')) {
       // Department room is assigned by the server JWT handshake, never by the client.
-      this.sockets.emitToDepartment('PHARMACY', event.type, {
+      await this.sockets.emitToDepartment('PHARMACY', event.type, {
         eventId: event.id,
         invoiceId: event.payload.invoiceId,
         dispensingId: event.payload.dispensingId,

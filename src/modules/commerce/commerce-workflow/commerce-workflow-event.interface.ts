@@ -6,6 +6,7 @@ import {
 export interface CommercePayload {
   appointmentId?: string;
   doctorId?: string;
+  previousDoctorId?: string;
   appointmentStatus?: AppointmentStatus;
   previousStatus?: AppointmentStatus;
   appointmentDate?: string;

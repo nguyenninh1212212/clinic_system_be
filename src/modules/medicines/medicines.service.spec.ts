@@ -14,7 +14,9 @@ import { CreateMedicineDto } from './dto/create-medicine.dto';
 import { Medicine } from './entities/medicine.entity';
 import { MedicinesService } from './medicines.service';
 
-jest.mock('@nestjs/typeorm', () => ({ InjectRepository: () => () => undefined }));
+jest.mock('@nestjs/typeorm', () => ({
+  InjectRepository: () => () => undefined,
+}));
 
 const actor: CommerceActor = {
   id: 'staff-id',
