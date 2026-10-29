@@ -11,13 +11,21 @@ import {
   secretDigest,
 } from 'src/core/identity/session.service';
 import { UsersService } from '../users/users.service';
-import type { IUserPermission } from '../users/interfaces/user.interface';
+import type {
+  IUser,
+  IUserPermission,
+} from '../users/interfaces/user.interface';
 
-interface CurrentUserPermission {
+export interface CurrentUserPermission {
   id: number;
   permissionCode: string;
   action: IUserPermission['action'];
   resource: IUserPermission['resource'];
+}
+
+export interface CurrentUserResponse extends Omit<IUser, 'permissions'> {
+  accountType: AccountType;
+  permissions: CurrentUserPermission[];
 }
 
 @Injectable()
@@ -60,12 +68,13 @@ export class AuthService {
   logout(token: string) {
     return this.sessions.logout(token, AccountType.STAFF);
   }
-  async getCurrentUser(id: string) {
+  async getCurrentUser(id: string): Promise<CurrentUserResponse> {
     const user = await this.users.findById(id);
     if (!user)
       throw new UnauthorizedException('Không tìm thấy tài khoản nhân sự');
     const permissions: CurrentUserPermission[] = [];
-    for (const permission of user.permissions ?? []) {
+    const userPermissions: IUserPermission[] = user.permissions ?? [];
+    for (const permission of userPermissions) {
       if (!permission.isActive) continue;
       permissions.push({
         id: permission.id,

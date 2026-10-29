@@ -23,7 +23,7 @@ export class CommerceAccessService {
   async allowed(
     actor: CommerceActor,
     resource: ResourceType,
-    action: string,
+    action?: string,
     manager = this.db.manager,
   ): Promise<boolean> {
     if (actor.accountType !== AccountType.STAFF) return false;
@@ -36,14 +36,16 @@ export class CommerceAccessService {
       [UserRole.ADMIN, UserRole.SUPER_ADMIN].includes(user.role) ||
       !!user.permissions?.some(
         (p) =>
-          p.isActive && p.resource === resource && String(p.action) === action,
+          p.isActive &&
+          p.resource === resource &&
+          (action === undefined || String(p.action) === action),
       )
     );
   }
   async require(
     actor: CommerceActor,
     resource: ResourceType,
-    action: string,
+    action?: string,
     manager = this.db.manager,
   ): Promise<void> {
     if (!(await this.allowed(actor, resource, action, manager)))

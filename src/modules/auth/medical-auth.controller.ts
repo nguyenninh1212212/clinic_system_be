@@ -20,6 +20,7 @@ import {
   setRefreshTokenCookie,
 } from 'src/core/utils/cookie.util';
 import { AuthService } from './auth.service';
+import type { CurrentUserResponse } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 
 @ApiTags('Staff Authentication')
@@ -67,7 +68,7 @@ export class MedicalAuthController {
   @Get('me')
   @UseGuards(JwtGuard)
   @ApiBearerAuth()
-  me(@Req() req: Request) {
+  async me(@Req() req: Request): Promise<CurrentUserResponse> {
     return this.authService.getCurrentUser(req.user!.id);
   }
 }

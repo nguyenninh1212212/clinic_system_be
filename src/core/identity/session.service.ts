@@ -77,7 +77,9 @@ export class SessionService {
         ? {
             permissions: (staff.permissions || [])
               .filter((permission) => permission.isActive)
-              .map(({ action, resource }) => ({
+              .map(({ id, permissionCode, action, resource }) => ({
+                id,
+                permissionCode,
                 action,
                 resource,
               })),

@@ -39,7 +39,7 @@ export class InvoicesController {
     @Body() dto: CreateInvoiceDto,
     @CurrentUser() actor: CommerceActor,
   ) {
-    await this.access.require(actor, ResourceType.INVOICE, 'IMPORT');
+    await this.access.require(actor, ResourceType.PHARMACY);
     return this.invoicesService.create(dto);
   }
 
@@ -48,7 +48,7 @@ export class InvoicesController {
     @Query() query: InvoiceQueryDto,
     @CurrentUser() actor: CommerceActor,
   ) {
-    await this.access.require(actor, ResourceType.INVOICE, 'READ');
+    await this.access.require(actor, ResourceType.PHARMACY);
     return this.invoicesService.findAll(query);
   }
 
