@@ -60,8 +60,9 @@ export class SessionService {
   }
 
   publicAccount(account: User | PatientAccount, accountType: AccountType) {
-    const staff =
-      accountType === AccountType.STAFF ? (account as User) : undefined;
+    const staff = [AccountType.STAFF, AccountType.DOCTOR].includes(accountType)
+      ? (account as User)
+      : undefined;
     return {
       id: account.id,
       email: account.email ?? '',
@@ -72,8 +73,6 @@ export class SessionService {
       avatar: account.avatar,
       accountType,
       role: accountType === AccountType.STAFF ? staff!.role : UserRole.USER,
-      // The client needs these grants only to decide which navigation to show.
-      // Authorization remains enforced by the API for every request.
       ...(staff
         ? {
             permissions: (staff.permissions || [])
