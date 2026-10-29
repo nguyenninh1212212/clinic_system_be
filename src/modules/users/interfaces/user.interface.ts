@@ -1,3 +1,13 @@
+import { PermissionAction, ResourceType } from 'src/core/enums/commom.enum';
+
+export interface IUserPermission {
+  id: number;
+  permissionCode: string;
+  action: PermissionAction;
+  resource: ResourceType;
+  isActive: boolean;
+}
+
 export interface IUser {
   id: string;
   fullName: string;
@@ -20,13 +30,7 @@ export interface IUser {
     description: string;
     level: string;
   };
-  permissions?: Array<{
-    id: number;
-    permissionCode: string;
-    action: string;
-    resource: string;
-    isActive: boolean;
-  }>;
+  permissions?: IUserPermission[];
 }
 
 export interface IUserPaginationFilter {

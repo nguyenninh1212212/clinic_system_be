@@ -11,6 +11,14 @@ import {
   secretDigest,
 } from 'src/core/identity/session.service';
 import { UsersService } from '../users/users.service';
+import type { IUserPermission } from '../users/interfaces/user.interface';
+
+interface CurrentUserPermission {
+  id: number;
+  permissionCode: string;
+  action: IUserPermission['action'];
+  resource: IUserPermission['resource'];
+}
 
 @Injectable()
 export class AuthService {
@@ -56,17 +64,21 @@ export class AuthService {
     const user = await this.users.findById(id);
     if (!user)
       throw new UnauthorizedException('Không tìm thấy tài khoản nhân sự');
+    const permissions: CurrentUserPermission[] = [];
+    for (const permission of user.permissions ?? []) {
+      if (!permission.isActive) continue;
+      permissions.push({
+        id: permission.id,
+        permissionCode: permission.permissionCode,
+        action: permission.action,
+        resource: permission.resource,
+      });
+    }
+
     return {
       ...user,
       accountType: AccountType.STAFF,
-      permissions: (user.permissions || [])
-        .filter((permission) => permission.isActive)
-        .map(({ id, permissionCode, action, resource }) => ({
-          id,
-          permissionCode,
-          action,
-          resource,
-        })),
+      permissions,
     };
   }
 }
