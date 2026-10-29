@@ -21,6 +21,7 @@ export class LoginResponseDto {
   user: {
     id: string;
     email: string;
+    phone?: string;
     role: string;
     fullName?: string;
     department?: {

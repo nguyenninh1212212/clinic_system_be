@@ -1,9 +1,11 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   Get,
   HttpCode,
   Patch,
+  Param,
   Post,
   Req,
   Res,
@@ -15,6 +17,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { RefreshToken } from 'src/core/decorators/token.decorator';
+import { RedisService } from 'src/core/cache/redis-cache.service';
 import { PatientJwtGuard } from 'src/core/guards/jwt.guard';
 import { AccountType } from 'src/core/identity/account-type';
 import {
@@ -41,6 +44,17 @@ import {
   SetPasswordDto,
   UnlinkProviderDto,
 } from './dto/social-login.dto';
+import { randomBytes } from 'node:crypto';
+
+type OAuthLinkIntent = {
+  accountId: string;
+  provider: AuthProvider.GOOGLE | AuthProvider.FACEBOOK;
+};
+
+type OAuthCallbackRequest = Omit<Request, 'user'> & {
+  user: SocialProfile;
+  cookies?: Record<string, unknown>;
+};
 
 @ApiTags('Patient Authentication')
 @Controller(['auth/patients'])
@@ -55,6 +69,7 @@ export class PatientAuthController {
   constructor(
     private readonly accounts: PatientAccountsService,
     private readonly oauth: SocialAuthService,
+    private readonly redis: RedisService,
   ) {}
   private respond(
     res: Response,
@@ -65,7 +80,9 @@ export class PatientAuthController {
   }
   @Post('login')
   @HttpCode(200)
-  @ApiOperation({ summary: 'Bệnh nhân đăng nhập bằng email và mật khẩu' })
+  @ApiOperation({
+    summary: 'Bệnh nhân đăng nhập bằng email hoặc số điện thoại và mật khẩu',
+  })
   async login(@Body() body: LoginDto, @Res() res: Response) {
     return this.respond(
       res,
@@ -151,6 +168,33 @@ export class PatientAuthController {
         : await this.oauth.verifyFacebookToken(body.token);
     return this.accounts.linkProvider(req.user!.id, profile);
   }
+  @Post('providers/:provider/link')
+  @UseGuards(PatientJwtGuard)
+  @ApiBearerAuth()
+  async beginProviderLink(
+    @Param('provider') providerValue: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const provider = this.parseOAuthProvider(providerValue);
+    const intent = randomBytes(32).toString('hex');
+    await this.redis.setStrict(
+      this.oauthLinkKey(intent),
+      JSON.stringify({
+        accountId: req.user!.id,
+        provider,
+      } satisfies OAuthLinkIntent),
+      10 * 60,
+    );
+    res.cookie(
+      this.oauthLinkCookieName(provider),
+      intent,
+      this.oauthLinkCookieOptions(),
+    );
+    return res.status(201).json({
+      url: `/auth/patients/${provider.toLowerCase()}/link`,
+    });
+  }
   @Post('unlink-provider')
   @UseGuards(PatientJwtGuard)
   @ApiBearerAuth()
@@ -174,27 +218,59 @@ export class PatientAuthController {
   @Get('facebook')
   @UseGuards(FacebookOAuthGuard)
   facebook() {}
+  @Get('google/link')
+  @UseGuards(GoogleOAuthGuard)
+  googleLink() {}
+  @Get('facebook/link')
+  @UseGuards(FacebookOAuthGuard)
+  facebookLink() {}
   @Get('google/callback')
   @UseGuards(GoogleOAuthGuard)
-  googleCallback(
-    @Req() req: Omit<Request, 'user'> & { user: SocialProfile },
-    @Res() res: Response,
-  ) {
-    return this.completeOAuth(req, res);
+  googleCallback(@Req() req: OAuthCallbackRequest, @Res() res: Response) {
+    return this.completeOAuth(req, res, AuthProvider.GOOGLE);
   }
   @Get('facebook/callback')
   @UseGuards(FacebookOAuthGuard)
-  facebookCallback(
-    @Req() req: Omit<Request, 'user'> & { user: SocialProfile },
-    @Res() res: Response,
-  ) {
-    return this.completeOAuth(req, res);
+  facebookCallback(@Req() req: OAuthCallbackRequest, @Res() res: Response) {
+    return this.completeOAuth(req, res, AuthProvider.FACEBOOK);
   }
 
   private async completeOAuth(
-    req: Omit<Request, 'user'> & { user: SocialProfile },
+    req: OAuthCallbackRequest,
     res: Response,
+    callbackProvider: AuthProvider.GOOGLE | AuthProvider.FACEBOOK,
   ) {
+    const rawIntent = req.cookies?.[this.oauthLinkCookieName(callbackProvider)];
+    if (rawIntent !== undefined) {
+      res.clearCookie(
+        this.oauthLinkCookieName(callbackProvider),
+        this.oauthLinkClearCookieOptions(),
+      );
+      try {
+        if (typeof rawIntent !== 'string' || !/^[a-f0-9]{64}$/i.test(rawIntent))
+          throw new BadRequestException('Yêu cầu liên kết không hợp lệ');
+        const key = this.oauthLinkKey(rawIntent);
+        const serialized = await this.redis.getStrict(key);
+        if (!serialized)
+          throw new BadRequestException('Yêu cầu liên kết đã hết hạn');
+        const intent = JSON.parse(serialized) as unknown;
+        if (!this.isOAuthLinkIntent(intent, callbackProvider))
+          throw new BadRequestException('Yêu cầu liên kết không hợp lệ');
+        if (!(await this.redis.compareAndSetStrict(key, serialized, null)))
+          throw new BadRequestException('Yêu cầu liên kết đã được sử dụng');
+        if (req.user.provider !== callbackProvider)
+          throw new BadRequestException('OAuth provider không khớp');
+        await this.accounts.linkProvider(intent.accountId, req.user);
+        return res.redirect(
+          this.oauthLinkRedirectUrl('success', callbackProvider),
+        );
+      } catch {
+        return res.redirect(
+          this.oauthLinkRedirectUrl('error', callbackProvider),
+        );
+      }
+    }
+
     const session = await this.accounts.loginWithSocialProfile(req.user);
     setRefreshTokenCookie(res, session.refreshToken, AccountType.PATIENT);
     const callback =
@@ -205,5 +281,69 @@ export class PatientAuthController {
       access_token: session.accessToken,
     }).toString();
     return res.redirect(url.toString());
+  }
+
+  private parseOAuthProvider(
+    value: string,
+  ): AuthProvider.GOOGLE | AuthProvider.FACEBOOK {
+    switch (value.trim().toLowerCase()) {
+      case 'google':
+        return AuthProvider.GOOGLE;
+      case 'facebook':
+        return AuthProvider.FACEBOOK;
+      default:
+        throw new BadRequestException('OAuth provider không hợp lệ');
+    }
+  }
+
+  private oauthLinkKey(intent: string) {
+    return `auth:patient:oauth-link:${intent}`;
+  }
+
+  private oauthLinkCookieName(
+    provider: AuthProvider.GOOGLE | AuthProvider.FACEBOOK,
+  ) {
+    return `patient_oauth_link_${provider.toLowerCase()}`;
+  }
+
+  private oauthLinkCookieOptions() {
+    const production = process.env.NODE_ENV === 'production';
+    return {
+      httpOnly: true,
+      secure: production,
+      sameSite: production ? 'none' : 'lax',
+      path: '/api/v1/auth/patients',
+      maxAge: 10 * 60 * 1000,
+    };
+  }
+
+  private oauthLinkClearCookieOptions() {
+    const { maxAge: _maxAge, ...options } = this.oauthLinkCookieOptions();
+    return options;
+  }
+
+  private isOAuthLinkIntent(
+    value: unknown,
+    provider: AuthProvider.GOOGLE | AuthProvider.FACEBOOK,
+  ): value is OAuthLinkIntent {
+    if (!value || typeof value !== 'object') return false;
+    const intent = value as Partial<OAuthLinkIntent>;
+    return (
+      typeof intent.accountId === 'string' &&
+      intent.accountId.length > 0 &&
+      intent.provider === provider
+    );
+  }
+
+  private oauthLinkRedirectUrl(
+    status: 'success' | 'error',
+    provider: AuthProvider.GOOGLE | AuthProvider.FACEBOOK,
+  ) {
+    const frontend =
+      process.env.PATIENT_FRONTEND_URL || 'http://localhost:3001';
+    const url = new URL('/patient/profiles', frontend);
+    url.searchParams.set('oauth_link', status);
+    url.searchParams.set('provider', provider.toLowerCase());
+    return url.toString();
   }
 }

@@ -108,6 +108,25 @@ describe('Social OAuth state failure redirect', () => {
     },
   );
 
+  it('returns an OAuth-link state failure to the patient profile instead of login', async () => {
+    const result = await request(app.getHttpServer() as Server)
+      .get('/api/v1/auth/patients/google/callback?code=test-code&state=wrong')
+      .set(
+        'Cookie',
+        'patient_oauth_state_google=expected; patient_oauth_link_google=opaque-intent',
+      )
+      .expect(302);
+    expect(result.headers.location).toBe(
+      'https://patient.example.test/patient/profiles?oauth_link=error&provider=google',
+    );
+    expect(result.headers['set-cookie']).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('patient_oauth_link_google=;'),
+      ]),
+    );
+    expect(googlePassport).not.toHaveBeenCalled();
+  });
+
   it.each(['google', 'facebook'])(
     'continues passport authentication for a valid %s state',
     async (provider) => {

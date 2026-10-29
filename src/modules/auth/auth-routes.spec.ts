@@ -5,6 +5,7 @@ import request from 'supertest';
 import cookieParser from 'cookie-parser';
 import { AccountType } from 'src/core/identity/account-type';
 import { SessionService } from 'src/core/identity/session.service';
+import { RedisService } from 'src/core/cache/redis-cache.service';
 import { PatientAccountsService } from '../patient_accounts/patient-accounts.service';
 import { AuthService } from './auth.service';
 import { SocialAuthService } from './social-auth.service';
@@ -43,6 +44,7 @@ describe('Separate authentication APIs', () => {
   };
   const registration = {
     email: 'patient@test.local',
+    phone: '0901234567',
     password: 'Password123',
     fullName: 'Patient',
   };
@@ -53,6 +55,14 @@ describe('Separate authentication APIs', () => {
         { provide: AuthService, useValue: staff },
         { provide: PatientAccountsService, useValue: patients },
         { provide: SocialAuthService, useValue: {} },
+        {
+          provide: RedisService,
+          useValue: {
+            setStrict: jest.fn(),
+            getStrict: jest.fn(),
+            compareAndSetStrict: jest.fn(),
+          },
+        },
         {
           provide: SessionService,
           useValue: {
@@ -131,6 +141,24 @@ describe('Separate authentication APIs', () => {
       .expect(201);
     expect(patients.register).toHaveBeenCalled();
     expect(staff.registerMedical).not.toHaveBeenCalled();
+  });
+  it('requires a phone number but permits registration without email', async () => {
+    const { phone: _phone, ...missingPhone } = registration;
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/patients/register')
+      .send(missingPhone)
+      .expect(400);
+    expect(patients.register).not.toHaveBeenCalled();
+
+    const { email: _email, ...phoneOnly } = registration;
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/patients/register')
+      .send(phoneOnly)
+      .expect(201);
+    expect(patients.register).toHaveBeenCalledWith(
+      expect.objectContaining({ phone: registration.phone }),
+      expect.anything(),
+    );
   });
   it('there is no public staff registration', async () => {
     await request(app.getHttpServer())

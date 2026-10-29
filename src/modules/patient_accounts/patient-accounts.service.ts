@@ -87,20 +87,28 @@ export class PatientAccountsService {
     }
   }
   async register(dto: RegisterPatientAccountDto, ip = '') {
-    const email = dto.email.trim().toLowerCase();
-    await this.throttle('register', ip || email, 10);
+    const phone = dto.phone.trim();
+    const email = dto.email?.trim().toLowerCase() || null;
+    const fullName = dto.fullName.trim();
+    if (!phone || !fullName)
+      throw new BadRequestException(
+        'Họ tên và số điện thoại không được để trống',
+      );
+    await this.throttle('register', ip || phone, 10);
     const password = await this.passwords.hash(dto.password);
     const id = await this.unique(() =>
       this.db.transaction(async (manager) => {
         const accounts = manager.getRepository(PatientAccount);
-        if (await accounts.existsBy({ email }))
+        if (await accounts.existsBy({ phone }))
+          throw new ConflictException('Số điện thoại đã được đăng ký');
+        if (email && (await accounts.existsBy({ email })))
           throw new ConflictException('Email đã được đăng ký');
         const account = await accounts.save(
           accounts.create({
             email,
             password,
-            fullName: dto.fullName,
-            phone: dto.phone,
+            fullName,
+            phone,
             isActive: true,
           }),
         );
@@ -120,7 +128,9 @@ export class PatientAccountsService {
       typeof password !== 'string' ||
       !(await this.passwords.compare(password, account.password))
     )
-      throw new UnauthorizedException('Email hoặc mật khẩu không hợp lệ');
+      throw new UnauthorizedException(
+        'Email, số điện thoại hoặc mật khẩu không hợp lệ',
+      );
     if (!account.isActive)
       throw new ForbiddenException('Tài khoản không hoạt động');
     await this.redis.delStrict(`auth:patient:login:${secretDigest(email)}`);
@@ -137,9 +147,36 @@ export class PatientAccountsService {
     );
   }
   async update(id: string, dto: UpdatePatientAccountDto) {
-    await this.db.getRepository(PatientAccount).update(id, {
-      ...(dto.fullName !== undefined ? { fullName: dto.fullName } : {}),
-    });
+    const fullName = dto.fullName?.trim();
+    const phone = dto.phone?.trim();
+    const email = dto.email === null ? null : dto.email?.trim().toLowerCase();
+    if (dto.fullName !== undefined && !fullName)
+      throw new BadRequestException('Họ tên không được để trống');
+    if (dto.phone !== undefined && !phone)
+      throw new BadRequestException('Số điện thoại không được để trống');
+
+    await this.unique(() =>
+      this.db.transaction(async (manager) => {
+        const accounts = manager.getRepository(PatientAccount);
+        const account = await accounts.findOneOrFail({
+          where: { id, isActive: true },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (phone && phone !== account.phone) {
+          if (await accounts.existsBy({ phone }))
+            throw new ConflictException('Số điện thoại đã được đăng ký');
+        }
+        if (email && email !== account.email) {
+          if (await accounts.existsBy({ email }))
+            throw new ConflictException('Email đã được đăng ký');
+        }
+        await accounts.update(id, {
+          ...(fullName !== undefined ? { fullName } : {}),
+          ...(phone !== undefined ? { phone } : {}),
+          ...(email !== undefined ? { email } : {}),
+        });
+      }),
+    );
     return this.me(id);
   }
   refresh(token: string) {

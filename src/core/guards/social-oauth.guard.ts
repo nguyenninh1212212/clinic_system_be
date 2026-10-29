@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   Injectable,
   ServiceUnavailableException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { randomBytes } from 'crypto';
@@ -13,6 +14,7 @@ import type {
 
 type OAuthRequest = ExpressRequest & {
   oauthState?: string;
+  cookies?: Record<string, unknown>;
 };
 
 function createSocialOAuthGuard(
@@ -45,6 +47,24 @@ function createSocialOAuthGuard(
           !expected ||
           request.query.state !== expected
         ) {
+          const linkCookie =
+            request.cookies?.[`patient_oauth_link_${strategy}`];
+          if (typeof linkCookie === 'string') {
+            const production = process.env.NODE_ENV === 'production';
+            response.clearCookie(`patient_oauth_link_${strategy}`, {
+              httpOnly: true,
+              secure: production,
+              sameSite: (production ? 'none' : 'lax') as 'none' | 'lax',
+              path: '/api/v1/auth/patients',
+            });
+            const frontendUrl =
+              process.env.PATIENT_FRONTEND_URL || 'http://localhost:3001';
+            const profileUrl = new URL('/patient/profiles', frontendUrl);
+            profileUrl.searchParams.set('oauth_link', 'error');
+            profileUrl.searchParams.set('provider', strategy);
+            response.redirect(profileUrl.toString());
+            return false;
+          }
           const frontendUrl = (
             process.env.PATIENT_FRONTEND_URL || 'http://localhost:3001'
           ).replace(/\/+$/, '');
@@ -54,6 +74,15 @@ function createSocialOAuthGuard(
           return false;
         }
       } else {
+        if (
+          request.path.endsWith('/link') &&
+          typeof request.cookies?.[`patient_oauth_link_${strategy}`] !==
+            'string'
+        ) {
+          throw new UnauthorizedException(
+            'Yêu cầu liên kết tài khoản đã hết hạn hoặc không hợp lệ',
+          );
+        }
         request.oauthState = randomBytes(32).toString('hex');
         response.cookie(
           `patient_oauth_state_${strategy}`,

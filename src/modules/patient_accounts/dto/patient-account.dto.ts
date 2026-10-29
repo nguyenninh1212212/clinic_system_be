@@ -1,9 +1,4 @@
-import {
-  ApiProperty,
-  ApiPropertyOptional,
-  PartialType,
-  PickType,
-} from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsEmail,
   IsNotEmpty,
@@ -12,12 +7,50 @@ import {
   MinLength,
   MaxLength,
 } from 'class-validator';
-import { RegisterDto } from '../../auth/dto/social-login.dto';
+export class RegisterPatientAccountDto {
+  @ApiProperty({ example: 'Nguyen Van A' })
+  @IsString()
+  @IsNotEmpty()
+  fullName: string;
 
-export class RegisterPatientAccountDto extends RegisterDto {}
-export class UpdatePatientAccountDto extends PartialType(
-  PickType(RegisterDto, ['fullName']),
-) {}
+  @ApiProperty({ example: '0901234567' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(32)
+  phone: string;
+
+  @ApiPropertyOptional({ example: 'user@example.com', nullable: true })
+  @IsOptional()
+  @IsEmail()
+  email?: string | null;
+
+  @ApiProperty({ example: 'Password123@' })
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(6)
+  @MaxLength(72)
+  password: string;
+}
+
+export class UpdatePatientAccountDto {
+  @ApiPropertyOptional({ example: 'Nguyen Van A' })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  fullName?: string;
+
+  @ApiPropertyOptional({ example: '0901234567' })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(32)
+  phone?: string;
+
+  @ApiPropertyOptional({ example: 'user@example.com', nullable: true })
+  @IsOptional()
+  @IsEmail()
+  email?: string | null;
+}
 export class ChangePatientPasswordDto {
   @ApiProperty() @IsString() @IsNotEmpty() oldPassword: string;
   @ApiProperty() @IsString() @MinLength(6) @MaxLength(72) password: string;

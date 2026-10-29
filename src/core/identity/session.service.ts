@@ -63,6 +63,9 @@ export class SessionService {
     return {
       id: account.id,
       email: account.email ?? '',
+      ...(accountType === AccountType.PATIENT
+        ? { phone: (account as PatientAccount).phone ?? '' }
+        : {}),
       fullName: account.fullName,
       avatar: account.avatar,
       accountType,
@@ -179,8 +182,15 @@ export class SessionService {
     }
   }
 
-  async authenticate(token: string): Promise<AccountActor> {
+  async authenticate(
+    token: string,
+    allowedTypes?: readonly AccountType[],
+  ): Promise<AccountActor> {
     const claims = await this.verify(token, 'ACCESS');
+    // if (allowedTypes && !allowedTypes.includes(claims.accountType))
+    //   throw new UnauthorizedException(
+    //     'Loại tài khoản không được phép truy cập',
+    //   );
     await this.stored(claims);
     const account = await this.account(claims.accountType, claims.sub);
     if (claims.authVersion !== account.authVersion)

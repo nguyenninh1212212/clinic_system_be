@@ -20,7 +20,7 @@ export class JwtGuard implements CanActivate {
       request.headers.authorization?.split(' ') ?? [];
     if (scheme !== 'Bearer' || !token || extra)
       throw new UnauthorizedException('You should not be here');
-    request.user = await this.sessions.authenticate(token);
+    request.user = await this.sessions.authenticate(token, this.types);
     return true;
   }
 }

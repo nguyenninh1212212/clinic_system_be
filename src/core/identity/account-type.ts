@@ -21,6 +21,7 @@ export interface AccountActor {
   role: UserRole;
   sessionId: string;
   email: string;
+  phone?: string;
   fullName: string;
   position?: { positionCode: string } | null;
   department?: { departmentCode: string } | null;
