@@ -5,15 +5,21 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { ILike, Repository } from 'typeorm';
-import { Doctor } from './entities/doctor.entity';
-import { DoctorShift } from './entities/doctor-shift.entity';
+import {
+  And,
+  FindManyOptions,
+  FindOptionsWhere,
+  ILike,
+  Repository,
+} from 'typeorm';
 import {
   CreateDoctorDto,
   DoctorQueryDto,
   UpdateDoctorDto,
 } from './dto/create-doctor.dto';
 import { CreateDoctorShiftDto } from './dto/doctor-shift.dto';
+import { DoctorShift } from './entities/doctor-shift.entity';
+import { Doctor } from './entities/doctor.entity';
 
 @Injectable()
 export class DoctorsService {
@@ -36,95 +42,115 @@ export class DoctorsService {
       isActive,
     } = query;
 
-    // search theo user.fullName hoặc licenseNumber cần join -> dùng QueryBuilder tối thiểu
-    if (search) {
-      const qb = this.doctorRepo
-        .createQueryBuilder('doctor')
-        .leftJoinAndSelect('doctor.user', 'user')
-        .leftJoinAndSelect('doctor.specialty', 'specialty')
-        .andWhere(
-          '(LOWER(user.fullName) LIKE :s OR LOWER(doctor.licenseNumber) LIKE :s)',
-          { s: `%${search.toLowerCase()}%` },
-        );
-      if (specialtyId)
-        qb.andWhere('doctor.specialtyId = :specialtyId', { specialtyId });
-      if (degree) qb.andWhere('doctor.degree = :degree', { degree });
-      if (licenseNumber)
-        qb.andWhere('doctor.licenseNumber ILIKE :licenseNumber', {
-          licenseNumber: `%${licenseNumber}%`,
-        });
-      if (yearsOfExperience !== undefined)
-        qb.andWhere('doctor.yearsOfExperience = :yearsOfExperience', {
-          yearsOfExperience,
-        });
-      if (isActive !== undefined)
-        qb.andWhere('user.isActive = :isActive', {
-          isActive: isActive === true || isActive === ('true' as any),
-        });
-      const total = await qb.getCount();
-      const data = await qb
-        .orderBy('user.fullName', 'ASC')
-        .skip((+page - 1) * +limit)
-        .take(+limit)
-        .getMany();
-      return {
-        data,
-        pagination: {
-          page: +page,
-          limit: +limit,
-          total,
-          totalPages: Math.ceil(total / +limit),
-        },
-      };
+    const currentPage = +page;
+    const pageSize = +limit;
+
+    const userWhere = {
+      ...(isActive !== undefined && {
+        isActive: isActive === true || String(isActive) === 'true',
+      }),
+    };
+
+    const filters: FindOptionsWhere<Doctor> = {};
+
+    if (specialtyId) {
+      filters.specialty = { id: specialtyId };
     }
 
-    const where: Record<string, any> = {};
-    if (specialtyId) where.specialtyId = specialtyId;
-    if (degree) where.degree = degree;
-    if (licenseNumber) where.licenseNumber = ILike(`%${licenseNumber}%`);
-    if (yearsOfExperience !== undefined)
-      where.yearsOfExperience = yearsOfExperience;
-    if (isActive !== undefined)
-      where.user = {
-        isActive: isActive === true || isActive === ('true' as any),
-      };
+    if (degree) {
+      filters.degree = degree;
+    }
 
-    const [data, total] = await this.doctorRepo.findAndCount({
-      where,
-      select: {
-        id: true,
-        userId: true,
-        specialtyId: true,
-        licenseNumber: true,
-        bio: true,
-        degree: true,
-        yearsOfExperience: true,
-        user: { id: true, fullName: true, avatar: true },
-        specialty: { id: true, name: true, iconUrl: true },
+    if (licenseNumber) {
+      filters.licenseNumber = ILike(`%${licenseNumber}%`);
+    }
+
+    if (yearsOfExperience !== undefined) {
+      filters.yearsOfExperience = yearsOfExperience;
+    }
+
+    if (isActive !== undefined) {
+      filters.user = userWhere;
+    }
+
+    const options: FindManyOptions<Doctor> = {
+      relations: {
+        user: true,
+        specialty: true,
       },
-      relations: { user: true, specialty: true },
-      order: { user: { fullName: 'ASC' } },
-      skip: (+page - 1) * +limit,
-      take: +limit,
+
+      where: search
+        ? [
+            {
+              ...filters,
+              user: {
+                ...userWhere,
+                fullName: ILike(`%${search}%`),
+              },
+            },
+            {
+              ...filters,
+              licenseNumber: licenseNumber
+                ? And(ILike(`%${licenseNumber}%`), ILike(`%${search}%`))
+                : ILike(`%${search}%`),
+            },
+          ]
+        : filters,
+
+      order: {
+        user: {
+          fullName: 'ASC',
+        },
+        id: 'ASC',
+      },
+
+      skip: (currentPage - 1) * pageSize,
+      take: pageSize,
+    };
+
+    const [data, total] = await this.doctorRepo.findAndCount(options);
+
+    const avatarBaseUrl = [
+      process.env.CLOUDINARY_URL?.replace(/\/+$/, ''),
+      process.env.CLOUDINARY_NAME?.replace(/^\/+|\/+$/g, ''),
+    ]
+      .filter(Boolean)
+      .join('/');
+
+    data.forEach((doctor) => {
+      const avatar = doctor.user?.avatar;
+
+      if (!avatar || !avatarBaseUrl || /^https?:\/\//i.test(avatar)) {
+        return;
+      }
+
+      doctor.user.avatar = `${avatarBaseUrl}/${avatar.replace(/^\/+/, '')}`;
     });
 
     return {
       data,
       pagination: {
-        page: +page,
-        limit: +limit,
+        page: currentPage,
+        limit: pageSize,
         total,
-        totalPages: Math.ceil(total / +limit),
+        totalPages: Math.ceil(total / pageSize),
       },
     };
   }
-
   async findById(id: string) {
     const doctor = await this.doctorRepo.findOne({
       where: { id },
       relations: { user: true, specialty: true },
     });
     if (!doctor) throw new NotFoundException(`Không tìm thấy bác sĩ ID: ${id}`);
+    const avatarBaseUrl = [
+      process.env.CLOUDINARY_URL?.replace(/\/+$/, ''),
+      process.env.CLOUDINARY_NAME?.replace(/^\/+|\/+$/g, ''),
+    ]
+      .filter(Boolean)
+      .join('/');
+    doctor.user.avatar = `${avatarBaseUrl}/${doctor.user.avatar.replace(/^\/+/, '')}`;
+
     return doctor;
   }
 
