@@ -45,6 +45,7 @@ import {
   UnlinkProviderDto,
 } from './dto/social-login.dto';
 import { randomBytes } from 'node:crypto';
+import type { CookieOptions } from 'express';
 
 type OAuthLinkIntent = {
   accountId: string;
@@ -306,7 +307,7 @@ export class PatientAuthController {
     return `patient_oauth_link_${provider.toLowerCase()}`;
   }
 
-  private oauthLinkCookieOptions() {
+  private oauthLinkCookieOptions(): CookieOptions {
     const production = process.env.NODE_ENV === 'production';
     return {
       httpOnly: true,
@@ -317,7 +318,7 @@ export class PatientAuthController {
     };
   }
 
-  private oauthLinkClearCookieOptions() {
+  private oauthLinkClearCookieOptions(): CookieOptions {
     const { maxAge: _maxAge, ...options } = this.oauthLinkCookieOptions();
     return options;
   }
