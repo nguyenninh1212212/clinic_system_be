@@ -47,6 +47,7 @@ const logger = new Logger('Database');
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
+      envFilePath: `.env.${process.env.NODE_ENV}`,
     }),
     RequestContextModule,
     RedisModule,
