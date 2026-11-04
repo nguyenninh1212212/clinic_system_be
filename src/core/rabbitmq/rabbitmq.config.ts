@@ -4,7 +4,8 @@ import { RABBITMQ_QUEUES } from './rabbitmq.constants';
 function getRabbitMQUrl(): string {
   const rabbitmqUrl = process.env.RABBITMQ_URL;
   if (rabbitmqUrl) return rabbitmqUrl;
-
+  console.log(rabbitmqUrl);
+  
   const host = process.env.RABBITMQ_HOST || 'localhost';
   const port = process.env.RABBITMQ_PORT || '5672';
   const username = process.env.RABBITMQ_USERNAME || 'guest';

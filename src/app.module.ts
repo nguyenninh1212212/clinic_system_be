@@ -99,7 +99,7 @@ const logger = new Logger('Database');
         synchronize: process.env.NODE_ENV === 'production' ? false : true,
         migrationsRun: false,
         ssl:
-          configService.get<string>('DB_SSL') === 'true'
+          process.env.DB_SSL === 'true'
             ? { rejectUnauthorized: false }
             : false,
 
