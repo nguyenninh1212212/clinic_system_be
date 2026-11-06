@@ -6,6 +6,8 @@ import {
   IsString,
   MinLength,
   MaxLength,
+  IsUUID,
+  Matches,
 } from 'class-validator';
 export class RegisterPatientAccountDto {
   @ApiProperty({ example: 'Nguyen Van A' })
@@ -56,9 +58,18 @@ export class ChangePatientPasswordDto {
   @ApiProperty() @IsString() @MinLength(6) @MaxLength(72) password: string;
 }
 export class ForgotPatientPasswordDto {
-  @ApiProperty() @IsEmail() email: string;
+  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(32) phone: string;
+}
+export class SocialPhoneRequestDto {
+  @ApiProperty() @IsString() @Matches(/^[a-f0-9]{64}$/) intent: string;
+  @ApiProperty() @IsString() @IsNotEmpty() @MaxLength(32) phone: string;
+}
+export class SocialPhoneCompleteDto {
+  @ApiProperty() @IsString() @Matches(/^[a-f0-9]{64}$/) intent: string;
+  @ApiProperty() @IsString() @Matches(/^\d{6}$/) otp: string;
 }
 export class ResetPatientPasswordDto {
-  @ApiProperty() @IsString() @MinLength(32) @MaxLength(256) token: string;
+  @ApiProperty() @IsUUID('4') challengeId: string;
+  @ApiProperty() @IsString() @Matches(/^\d{6}$/) otp: string;
   @ApiProperty() @IsString() @MinLength(6) @MaxLength(72) password: string;
 }

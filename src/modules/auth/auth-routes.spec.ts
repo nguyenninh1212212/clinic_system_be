@@ -1,3 +1,5 @@
+import { SocialPhoneRegistrationService } from '../patient_accounts/social-phone-registration.service';
+import { PhonePasswordResetService } from '../patient_accounts/phone-password-reset.service';
 import { INestApplication, UnauthorizedException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Server } from 'node:http';
@@ -52,6 +54,8 @@ describe('Separate authentication APIs', () => {
     const module = await Test.createTestingModule({
       controllers: [MedicalAuthController, PatientAuthController],
       providers: [
+        { provide: SocialPhoneRegistrationService, useValue: {} },
+        { provide: PhonePasswordResetService, useValue: {} },
         { provide: AuthService, useValue: staff },
         { provide: PatientAccountsService, useValue: patients },
         { provide: SocialAuthService, useValue: {} },

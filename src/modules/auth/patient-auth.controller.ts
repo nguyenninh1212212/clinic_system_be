@@ -25,11 +25,15 @@ import {
   setRefreshTokenCookie,
 } from 'src/core/utils/cookie.util';
 import { PatientAccountsService } from '../patient_accounts/patient-accounts.service';
+import { PhonePasswordResetService } from '../patient_accounts/phone-password-reset.service';
+import { SocialPhoneRegistrationService } from '../patient_accounts/social-phone-registration.service';
 import {
   ChangePatientPasswordDto,
   ForgotPatientPasswordDto,
   RegisterPatientAccountDto,
   ResetPatientPasswordDto,
+  SocialPhoneRequestDto,
+  SocialPhoneCompleteDto,
   UpdatePatientAccountDto,
 } from '../patient_accounts/dto/patient-account.dto';
 import {
@@ -71,6 +75,8 @@ export class PatientAuthController {
     private readonly accounts: PatientAccountsService,
     private readonly oauth: SocialAuthService,
     private readonly redis: RedisService,
+    private readonly phoneReset: PhonePasswordResetService,
+    private readonly socialRegistration: SocialPhoneRegistrationService,
   ) {}
   private respond(
     res: Response,
@@ -144,12 +150,34 @@ export class PatientAuthController {
   @Post('forgot-password')
   @HttpCode(200)
   forgot(@Body() body: ForgotPatientPasswordDto, @Req() req: Request) {
-    return this.accounts.forgotPassword(body.email, req.ip);
+    return this.phoneReset.request(body.phone, req.ip);
+  }
+  @Post('social/phone/request')
+  @HttpCode(200)
+  requestSocialPhone(@Body() body: SocialPhoneRequestDto, @Req() req: Request) {
+    return this.socialRegistration.request(body.intent, body.phone, req.ip);
+  }
+  @Post('social/phone/complete')
+  @HttpCode(200)
+  async completeSocialPhone(
+    @Body() body: SocialPhoneCompleteDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    return this.respond(
+      res,
+      await this.socialRegistration.complete(body.intent, body.otp, req.ip),
+    );
   }
   @Post('reset-password')
   @HttpCode(200)
   reset(@Body() body: ResetPatientPasswordDto, @Req() req: Request) {
-    return this.accounts.resetPassword(body.token, body.password, req.ip);
+    return this.phoneReset.reset(
+      body.challengeId,
+      body.otp,
+      body.password,
+      req.ip,
+    );
   }
   @Get('providers')
   @UseGuards(PatientJwtGuard)
@@ -272,6 +300,15 @@ export class PatientAuthController {
       }
     }
 
+    const intent = await this.socialRegistration.begin(req.user);
+    if (intent) {
+      const url = new URL(
+        '/auth/complete-profile',
+        process.env.PATIENT_FRONTEND_URL || 'http://localhost:3001',
+      );
+      url.hash = new URLSearchParams({ intent }).toString();
+      return res.redirect(url.toString());
+    }
     const session = await this.accounts.loginWithSocialProfile(req.user);
     setRefreshTokenCookie(res, session.refreshToken, AccountType.PATIENT);
     const callback =

@@ -313,6 +313,7 @@ export class PrescriptionsService {
         examinationId: true,
         notes: true,
         issuedAt: true,
+        createdAt: true,
         validUntil: true,
         pharmacyStatus: true,
         status: true,
@@ -405,11 +406,22 @@ export class PrescriptionsService {
     const muted = 'FF60758A';
     const line = { style: 'thin' as const, color: { argb: 'FFD5DEE8' } };
     const thinBottom = { bottom: line };
-    const date = new Intl.DateTimeFormat('vi-VN').format(
-      new Date(prescription.issuedAt ?? prescription.createdAt),
-    );
-    const age = patient?.dateOfBirth
-      ? new Date().getFullYear() - new Date(patient.dateOfBirth).getFullYear()
+    const validDate = (value: unknown): Date | null => {
+      if (!(value instanceof Date) && typeof value !== 'string') return null;
+      if (typeof value === 'string' && !value.trim()) return null;
+      const parsed = new Date(value);
+      return Number.isFinite(parsed.getTime()) ? parsed : null;
+    };
+    const prescriptionDate =
+      validDate(prescription.issuedAt) ?? validDate(prescription.createdAt);
+    const date = prescriptionDate
+      ? new Intl.DateTimeFormat('vi-VN', {
+          timeZone: 'Asia/Ho_Chi_Minh',
+        }).format(prescriptionDate)
+      : '—';
+    const birthDate = validDate(patient?.dateOfBirth);
+    const age = birthDate
+      ? new Date().getFullYear() - birthDate.getFullYear()
       : '—';
     const text = (
       cell: string,

@@ -5,7 +5,8 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { DataSource, FindOptionsSelect } from 'typeorm';
+import { DataSource, FindOptionsSelect, In } from 'typeorm';
+import { patientPhone, phoneVariants } from './patient-phone';
 import { randomBytes } from 'node:crypto';
 import { AuthProvider } from 'src/core/enums/commom.enum';
 import { AccountType } from 'src/core/identity/account-type';
@@ -87,7 +88,7 @@ export class PatientAccountsService {
     }
   }
   async register(dto: RegisterPatientAccountDto, ip = '') {
-    const phone = dto.phone.trim();
+    const phone = patientPhone(dto.phone);
     const email = dto.email?.trim().toLowerCase() || null;
     const fullName = dto.fullName.trim();
     if (!phone || !fullName)
@@ -99,7 +100,7 @@ export class PatientAccountsService {
     const id = await this.unique(() =>
       this.db.transaction(async (manager) => {
         const accounts = manager.getRepository(PatientAccount);
-        if (await accounts.existsBy({ phone }))
+        if (await accounts.existsBy({ phone: In(phoneVariants(phone)) }))
           throw new ConflictException('Số điện thoại đã được đăng ký');
         if (email && (await accounts.existsBy({ email })))
           throw new ConflictException('Email đã được đăng ký');
@@ -148,7 +149,7 @@ export class PatientAccountsService {
   }
   async update(id: string, dto: UpdatePatientAccountDto) {
     const fullName = dto.fullName?.trim();
-    const phone = dto.phone?.trim();
+    const phone = dto.phone === undefined ? undefined : patientPhone(dto.phone);
     const email = dto.email === null ? null : dto.email?.trim().toLowerCase();
     if (dto.fullName !== undefined && !fullName)
       throw new BadRequestException('Họ tên không được để trống');
@@ -163,7 +164,7 @@ export class PatientAccountsService {
           lock: { mode: 'pessimistic_write' },
         });
         if (phone && phone !== account.phone) {
-          if (await accounts.existsBy({ phone }))
+          if (await accounts.existsBy({ phone: In(phoneVariants(phone)) }))
             throw new ConflictException('Số điện thoại đã được đăng ký');
         }
         if (email && email !== account.email) {
@@ -186,7 +187,23 @@ export class PatientAccountsService {
     return this.sessions.logout(token, AccountType.PATIENT);
   }
 
-  async loginWithSocialProfile(profile: SocialProfile) {
+  async socialPhoneRequired(profile: SocialProfile) {
+    const provider = await this.db
+      .getRepository(PatientAuthProvider)
+      .findOneBy({
+        provider: profile.provider,
+        providerUserId: profile.providerId,
+      });
+    if (!provider) return true;
+    const account = await this.db
+      .getRepository(PatientAccount)
+      .findOneBy({ id: provider.patientAccountId });
+    if (!account?.isActive)
+      throw new ForbiddenException('Tài khoản không hoạt động');
+    return !account.phone?.trim();
+  }
+
+  async loginWithSocialProfile(profile: SocialProfile, verifiedPhone?: string) {
     if (
       ![AuthProvider.GOOGLE, AuthProvider.FACEBOOK].includes(
         profile.provider,
@@ -201,11 +218,38 @@ export class PatientAccountsService {
           provider: profile.provider,
           providerUserId: profile.providerId,
         });
-        if (existing) return existing.patientAccountId;
+        const phone = verifiedPhone ? patientPhone(verifiedPhone) : undefined;
+        const accounts = manager.getRepository(PatientAccount);
+        if (existing) {
+          const account = await accounts.findOne({
+            where: { id: existing.patientAccountId, isActive: true },
+            lock: { mode: 'pessimistic_write' },
+          });
+          if (!account)
+            throw new ForbiddenException('Tài khoản không hoạt động');
+          if (!account.phone?.trim()) {
+            if (!phone)
+              throw new BadRequestException(
+                'Cần bổ sung và xác minh số điện thoại trước khi đăng nhập',
+              );
+            if (await accounts.existsBy({ phone: In(phoneVariants(phone)) }))
+              throw new ConflictException('Số điện thoại đã được đăng ký');
+            await accounts.update(account.id, {
+              phone,
+              phoneVerifiedAt: new Date(),
+            });
+          }
+          return account.id;
+        }
+        if (!phone)
+          throw new BadRequestException(
+            'Cần bổ sung và xác minh số điện thoại trước khi tạo tài khoản',
+          );
+        if (await accounts.existsBy({ phone: In(phoneVariants(phone)) }))
+          throw new ConflictException('Số điện thoại đã được đăng ký');
         const email = profile.emailVerified
           ? profile.email?.trim().toLowerCase() || null
           : null;
-        const accounts = manager.getRepository(PatientAccount);
         if (email && (await accounts.existsBy({ email })))
           throw new ConflictException(
             'Hãy đăng nhập bằng phương thức đã có rồi liên kết OAuth trong tài khoản',
@@ -213,6 +257,8 @@ export class PatientAccountsService {
         const account = await accounts.save(
           accounts.create({
             email,
+            phone,
+            phoneVerifiedAt: new Date(),
             fullName: profile.fullName || 'Bệnh nhân',
             avatar: profile.avatar,
             isActive: true,

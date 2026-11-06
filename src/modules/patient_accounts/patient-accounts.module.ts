@@ -8,6 +8,9 @@ import { PatientAuthProvider } from './entities/patient-auth-provider.entity';
 import { PatientPasswordReset } from './entities/patient-password-reset.entity';
 import { PatientAccountsService } from './patient-accounts.service';
 import { PasswordResetDeliveryService } from './password-reset-delivery.service';
+import { PhonePasswordResetService } from './phone-password-reset.service';
+import { SocialPhoneRegistrationService } from './social-phone-registration.service';
+import { SpeedSmsDeliveryService } from '../user_patient_access/speedsms-delivery.service';
 import { PatientAuthController } from '../auth/patient-auth.controller';
 import { SocialAuthService } from '../auth/social-auth.service';
 import { GoogleStrategy } from '../auth/strategies/google.strategy';
@@ -31,6 +34,9 @@ import {
     PatientAccountsService,
     AdminPatientAccountsService,
     PasswordResetDeliveryService,
+    PhonePasswordResetService,
+    SocialPhoneRegistrationService,
+    SpeedSmsDeliveryService,
     SocialAuthService,
     GoogleStrategy,
     FacebookStrategy,

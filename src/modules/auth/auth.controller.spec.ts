@@ -26,6 +26,8 @@ describe('Patient OAuth callback response', () => {
       accounts as unknown as PatientAccountsService,
       {} as SocialAuthService,
       redis as unknown as RedisService,
+      {} as any,
+      { begin: jest.fn().mockResolvedValue(null) } as any,
     );
     const res = { cookie: jest.fn(), redirect: jest.fn() };
     const profile = {
@@ -59,6 +61,8 @@ describe('Patient OAuth callback response', () => {
       {} as PatientAccountsService,
       {} as SocialAuthService,
       redis as unknown as RedisService,
+      {} as any,
+      { begin: jest.fn().mockResolvedValue(null) } as any,
     );
     const res = {
       cookie: jest.fn(),
@@ -106,6 +110,8 @@ describe('Patient OAuth callback response', () => {
       accounts as unknown as PatientAccountsService,
       {} as SocialAuthService,
       redis as unknown as RedisService,
+      {} as any,
+      { begin: jest.fn().mockResolvedValue(null) } as any,
     );
     const res = { clearCookie: jest.fn(), redirect: jest.fn() };
     const profile = {
