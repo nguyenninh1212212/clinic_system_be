@@ -1,4 +1,8 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { createHmac } from 'node:crypto';
 
 const SPEEDSMS_SEND_URL = 'https://api.speedsms.vn/index.php/sms/send';
@@ -6,6 +10,7 @@ const OTP_TOKEN = '{otp}';
 
 @Injectable()
 export class SpeedSmsDeliveryService {
+  private readonly logger = new Logger(SpeedSmsDeliveryService.name);
   private config() {
     const accessToken = process.env.SPEEDSMS_ACCESS_TOKEN?.trim();
     const smsType = Number(process.env.SPEEDSMS_OTP_SMS_TYPE || '4');
@@ -58,7 +63,23 @@ export class SpeedSmsDeliveryService {
         !Number.isFinite(expiresAt.getTime()) ||
         expiresAt.getTime() <= Date.now()
       )
-        throw new Error();
+        throw new Error('Invalid OTP or expiration time');
+
+      const payload = {
+        to: [this.normalizePhone(phone)],
+        content: message.replaceAll(OTP_TOKEN, otp),
+        sms_type: smsType,
+        ...(sender && smsType !== 4 ? { sender } : {}),
+      };
+      this.logger.log(
+        `SpeedSMS send payload: ${JSON.stringify({
+          ...payload,
+          to: payload.to.map((recipient) =>
+            recipient.replace(/\d(?=\d{4})/g, '*'),
+          ),
+          content: payload.content.replaceAll(otp, '[OTP]'),
+        })}`,
+      );
 
       const response = await fetch(SPEEDSMS_SEND_URL, {
         method: 'POST',
@@ -68,14 +89,9 @@ export class SpeedSmsDeliveryService {
           Authorization: `Basic ${Buffer.from(`${accessToken}:x`).toString('base64')}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({
-          to: [this.normalizePhone(phone)],
-          content: message.replaceAll(OTP_TOKEN, otp),
-          sms_type: smsType,
-          ...(sender ? { sender } : {}),
-        }),
+        body: JSON.stringify(payload),
       });
-      if (!response.ok) throw new Error();
+      if (!response.ok) throw new Error(`SpeedSMS HTTP ${response.status}`);
 
       const result: unknown = await response.json();
       if (
@@ -94,10 +110,62 @@ export class SpeedSmsDeliveryService {
         ('invalidPhone' in result.data &&
           (!Array.isArray(result.data.invalidPhone) ||
             result.data.invalidPhone.length > 0))
-      )
-        throw new Error();
-    } catch {
-      // Do not log provider payloads: they may contain recipients or OTP content.
+      ) {
+        // Inspect selected diagnostic fields without logging the full response.
+        const redact = (value: unknown): string => {
+          if (typeof value !== 'string' && typeof value !== 'number')
+            return 'missing';
+          let text = String(value);
+          for (const secret of [
+            accessToken,
+            Buffer.from(`${accessToken}:x`).toString('base64'),
+            message.replaceAll(OTP_TOKEN, otp),
+            otp,
+            phone,
+            this.normalizePhone(phone),
+          ]) {
+            if (secret) text = text.replaceAll(secret, '[redacted]');
+          }
+          return text
+            .replace(/\d{6,}/g, '[redacted]')
+            .replace(/[\r\n\x00-\x1f\x7f]/g, ' ')
+            .slice(0, 300);
+        };
+        const fields =
+          result && typeof result === 'object'
+            ? (result as Record<string, unknown>)
+            : {};
+        const code =
+          result && typeof result === 'object' && 'code' in result
+            ? String(result.code)
+            : '';
+        const safeCode = /^[a-zA-Z0-9_-]{1,16}$/.test(code) ? code : 'unknown';
+        const invalidRecipients =
+          result &&
+          typeof result === 'object' &&
+          'data' in result &&
+          result.data &&
+          typeof result.data === 'object' &&
+          'invalidPhone' in result.data &&
+          Array.isArray(result.data.invalidPhone)
+            ? result.data.invalidPhone.length
+            : 0;
+        throw new Error(
+          `SpeedSMS rejected response: ${JSON.stringify({
+            httpStatus: response.status,
+            code: safeCode,
+            status: redact(fields.status),
+            message: redact(fields.message),
+            responseType: Array.isArray(result) ? 'array' : typeof result,
+            hasData: Boolean(fields.data),
+            invalidRecipients,
+            smsType,
+          })}`,
+        );
+      }
+    } catch (err: unknown) {
+      const reason = err instanceof Error ? err.message : 'Unknown failure';
+      this.logger.error(`SpeedSMS send failed: ${reason}`);
       throw new ServiceUnavailableException(
         'Dịch vụ SpeedSMS tạm thời chưa khả dụng',
       );

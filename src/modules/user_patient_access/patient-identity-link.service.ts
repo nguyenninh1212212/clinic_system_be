@@ -51,16 +51,22 @@ export class PatientIdentityLinkService {
   }
 
   private async limit(key: string, maximum: number) {
+    const redisKey = `auth:patient:identity-link:${key}`;
     if (
       (await this.redis.incrementWithExpiry(
-        `auth:patient:identity-link:${key}`,
+        redisKey,
         WINDOW_SECONDS,
       )) > maximum
-    )
+    ) {
+      const retryAfter = Math.max(1, await this.redis.getTTL(redisKey));
       throw new HttpException(
-        'Đã vượt quá số lần thử. Vui lòng thử lại sau.',
+        {
+          message: `Đã vượt quá số lần thử. Vui lòng thử lại sau ${retryAfter} giây.`,
+          retryAfter,
+        },
         HttpStatus.TOO_MANY_REQUESTS,
       );
+    }
   }
 
   private fingerprint(patient: Patient) {

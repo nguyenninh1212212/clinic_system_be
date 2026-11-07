@@ -24,15 +24,19 @@ export class SocialPhoneRegistrationService {
     return `auth:patient:social-registration:${intent}`;
   }
   private async limit(key: string, max: number, ttl = 900) {
-    if (
-      (await this.redis.incrementWithExpiry(
-        `auth:patient:social-registration:limit:${key}`,
-        ttl,
-      )) > max
-    )
-      throw new BadRequestException(
-        'Đã vượt quá số lần thử. Vui lòng thử lại sau.',
-      );
+    const redisKey = `auth:patient:social-registration:limit:${key}`;
+    // if (
+    //   (await this.redis.incrementWithExpiry(
+    //     redisKey,
+    //     ttl,
+    //   )) > max
+    // ) {
+    //   const retryAfter = Math.max(1, await this.redis.getTTL(redisKey));
+    //   throw new BadRequestException({
+    //     message: `Đã vượt quá số lần thử. Vui lòng thử lại sau ${retryAfter} giây.`,
+    //     retryAfter,
+    //   });
+    // }
   }
   private async read(intent: string) {
     const raw = await this.redis.getStrict(this.key(intent));

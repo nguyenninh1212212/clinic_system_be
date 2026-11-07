@@ -13,6 +13,7 @@ describe('Phone password recovery', () => {
     state = new Map();
     redis = {
       incrementWithExpiry: jest.fn().mockResolvedValue(1),
+      getTTL: jest.fn().mockResolvedValue(42),
       setStrict: jest.fn(async (key, value) => {
         state.set(key, value);
       }),
@@ -64,6 +65,23 @@ describe('Phone password recovery', () => {
     await expect(
       service.reset(result.challengeId, otp, 'password', 'ip'),
     ).rejects.toThrow();
+  });
+  it('reports the remaining wait and allows requests once the limit expires', async () => {
+    redis.incrementWithExpiry.mockResolvedValueOnce(21);
+    const error = await service.request(account.phone, 'ip').catch((err) => err);
+    expect(error.getResponse()).toEqual({
+      message: 'Đã vượt quá số lần thử. Vui lòng thử lại sau 42 giây.',
+      retryAfter: 42,
+    });
+    expect(redis.getTTL).toHaveBeenCalledWith(
+      'auth:patient:phone-reset:request:ip:digest:ip',
+    );
+    expect(sms.send).not.toHaveBeenCalled();
+    // Redis starts a new counter after the existing key expires.
+    await expect(service.request(account.phone, 'ip')).resolves.toHaveProperty(
+      'challengeId',
+    );
+    expect(sms.send).toHaveBeenCalledTimes(1);
   });
   it('locks the challenge after five incorrect guesses', async () => {
     const result = await service.request(account.phone);

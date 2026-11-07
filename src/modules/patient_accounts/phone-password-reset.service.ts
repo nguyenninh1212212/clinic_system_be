@@ -34,15 +34,20 @@ export class PhonePasswordResetService {
     return `auth:patient:phone-reset:challenge:${id}`;
   }
   private async limit(key: string, maximum: number, ttl = 900) {
+    const redisKey = `auth:patient:phone-reset:${key}`;
     if (
       (await this.redis.incrementWithExpiry(
-        `auth:patient:phone-reset:${key}`,
+        redisKey,
         ttl,
       )) > maximum
-    )
-      throw new BadRequestException(
-        'Đã vượt quá số lần thử. Vui lòng thử lại sau.',
-      );
+    ) {
+      const remaining = await this.redis.getTTL(redisKey);
+      const retryAfter = Math.max(1, remaining);
+      throw new BadRequestException({
+        message: `Đã vượt quá số lần thử. Vui lòng thử lại sau ${retryAfter} giây.`,
+        retryAfter,
+      });
+    }
   }
   private phone(value: string) {
     const compact = value.trim().replace(/[\s().-]/g, '');
