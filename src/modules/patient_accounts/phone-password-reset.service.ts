@@ -1,11 +1,11 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { DataSource, In } from 'typeorm';
 import { RedisService } from '../../core/cache/redis-cache.service';
 import { PasswordService } from '../../core/identity/password.service';
 import { SessionService } from '../../core/identity/session.service';
 import { AccountType } from '../../core/identity/account-type';
-import { SpeedSmsDeliveryService } from '../user_patient_access/speedsms-delivery.service';
+import { TwilioDeliveryService } from '../user_patient_access/twilio-delivery.service';
 import { PatientAccount } from './entities/patient-account.entity';
 import { PatientPasswordReset } from './entities/patient-password-reset.entity';
 
@@ -15,7 +15,7 @@ interface Challenge {
   accountId: string | null;
   phone: string;
   authVersion: number;
-  digest: string;
+  verificationSid: string;
   attempts: number;
 }
 
@@ -25,7 +25,7 @@ export class PhonePasswordResetService {
   constructor(
     private readonly db: DataSource,
     private readonly redis: RedisService,
-    private readonly sms: SpeedSmsDeliveryService,
+    private readonly sms: TwilioDeliveryService,
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
   ) {}
@@ -35,12 +35,7 @@ export class PhonePasswordResetService {
   }
   private async limit(key: string, maximum: number, ttl = 900) {
     const redisKey = `auth:patient:phone-reset:${key}`;
-    if (
-      (await this.redis.incrementWithExpiry(
-        redisKey,
-        ttl,
-      )) > maximum
-    ) {
+    if ((await this.redis.incrementWithExpiry(redisKey, ttl)) > maximum) {
       const remaining = await this.redis.getTTL(redisKey);
       const retryAfter = Math.max(1, remaining);
       throw new BadRequestException({
@@ -72,13 +67,12 @@ export class PhonePasswordResetService {
     // Ambiguous phone numbers must never select an arbitrary account.
     const account = candidates.length === 1 ? candidates[0] : null;
     const challengeId = randomUUID();
-    const otp = randomInt(0, 1_000_000).toString().padStart(6, '0');
     const expiresAt = new Date(Date.now() + TTL * 1000);
     const challenge: Challenge = {
       accountId: account?.id ?? null,
       phone: account?.phone ?? phone,
       authVersion: account?.authVersion ?? 0,
-      digest: this.sms.digest(`password-reset:${challengeId}:${otp}`),
+      verificationSid: '',
       attempts: 0,
     };
     await this.redis.setStrict(
@@ -88,7 +82,12 @@ export class PhonePasswordResetService {
     );
     if (account) {
       try {
-        await this.sms.send(phone, otp, expiresAt);
+        const verificationSid = await this.sms.send(phone, expiresAt);
+        await this.redis.compareAndSetStrict(
+          this.key(challengeId),
+          JSON.stringify(challenge),
+          JSON.stringify({ ...challenge, verificationSid }),
+        );
       } catch {
         await this.redis.delStrict(this.key(challengeId));
         this.logger.warn('Password recovery OTP delivery failed');
@@ -113,13 +112,9 @@ export class PhonePasswordResetService {
       if (!raw) break;
       const challenge = JSON.parse(raw) as Challenge;
       if (challenge.attempts >= 5) break;
-      const expected = Buffer.from(challenge.digest);
-      const supplied = Buffer.from(
-        this.sms.digest(`password-reset:${challengeId}:${otp}`),
-      );
       const valid =
-        expected.length === supplied.length &&
-        timingSafeEqual(expected, supplied);
+        Boolean(challenge.accountId) &&
+        (await this.sms.check(challenge.verificationSid, otp));
       const attempts = challenge.attempts + 1;
       if (
         await this.redis.compareAndSetStrict(

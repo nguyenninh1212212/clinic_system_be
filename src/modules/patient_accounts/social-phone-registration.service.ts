@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { RedisService } from '../../core/cache/redis-cache.service';
-import { SpeedSmsDeliveryService } from '../user_patient_access/speedsms-delivery.service';
+import { TwilioDeliveryService } from '../user_patient_access/twilio-delivery.service';
 import { SocialProfile } from '../auth/social-auth.service';
 import { PatientAccountsService } from './patient-accounts.service';
 import { patientPhone } from './patient-phone';
@@ -9,7 +9,7 @@ import { patientPhone } from './patient-phone';
 interface PendingRegistration {
   profile: SocialProfile;
   phone?: string;
-  digest?: string;
+  verificationSid?: string;
   attempts: number;
   expiresAt?: number;
 }
@@ -17,7 +17,7 @@ interface PendingRegistration {
 export class SocialPhoneRegistrationService {
   constructor(
     private readonly redis: RedisService,
-    private readonly sms: SpeedSmsDeliveryService,
+    private readonly sms: TwilioDeliveryService,
     private readonly accounts: PatientAccountsService,
   ) {}
   private key(intent: string) {
@@ -76,12 +76,11 @@ export class SocialPhoneRegistrationService {
     await this.limit(`phone:${this.sms.digest(phone)}`, 5);
     await this.limit(`cooldown:${intent}`, 1, 60);
     const { raw, data } = await this.read(intent);
-    const otp = randomInt(0, 1_000_000).toString().padStart(6, '0');
     const expiresAt = Date.now() + 300000;
     const updated = JSON.stringify({
       ...data,
       phone,
-      digest: this.sms.digest(`social:${intent}:${phone}:${otp}`),
+      verificationSid: '',
       attempts: 0,
       expiresAt,
     });
@@ -90,7 +89,17 @@ export class SocialPhoneRegistrationService {
         'Phiên đăng ký đã thay đổi. Vui lòng thử lại.',
       );
     try {
-      await this.sms.send(phone, otp, new Date(expiresAt));
+      const verificationSid = await this.sms.send(phone, new Date(expiresAt));
+      if (
+        !(await this.redis.compareAndSetStrict(
+          this.key(intent),
+          updated,
+          JSON.stringify({ ...JSON.parse(updated), verificationSid }),
+        ))
+      )
+        throw new BadRequestException(
+          'Registration session changed. Please retry.',
+        );
     } catch (error) {
       await this.redis.compareAndSetStrict(
         this.key(intent),
@@ -108,18 +117,13 @@ export class SocialPhoneRegistrationService {
       const { raw, data } = await this.read(intent);
       if (
         !data.phone ||
-        !data.digest ||
+        !data.verificationSid ||
         !data.expiresAt ||
         data.expiresAt <= Date.now() ||
         data.attempts >= 5
       )
         break;
-      const supplied = Buffer.from(
-        this.sms.digest(`social:${intent}:${data.phone}:${otp}`),
-      );
-      const saved = Buffer.from(data.digest);
-      const valid =
-        supplied.length === saved.length && timingSafeEqual(supplied, saved);
+      const valid = await this.sms.check(data.verificationSid, otp);
       const attempts = data.attempts + 1;
       if (
         await this.redis.compareAndSetStrict(

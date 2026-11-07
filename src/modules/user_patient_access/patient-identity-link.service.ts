@@ -6,7 +6,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { DataSource, Not } from 'typeorm';
 import { RedisService } from '../../core/cache/redis-cache.service';
 import { AccountActor, AccountType } from '../../core/identity/account-type';
@@ -18,19 +18,19 @@ import {
 import { PatientAccount } from '../patient_accounts/entities/patient-account.entity';
 import { Patient } from '../patients/entities/patient.entity';
 import { PatientProfileAccess } from './entities/user-patient-access.entity';
-import { SpeedSmsDeliveryService } from './speedsms-delivery.service';
+import { TwilioDeliveryService } from './twilio-delivery.service';
 
 const TTL_SECONDS = 5 * 60;
 const WINDOW_SECONDS = 15 * 60;
 const ACCEPTED =
-  'Nếu thông tin đủ điều kiện, OTP sẽ được gửi qua Zalo của số điện thoại đã lưu trong hồ sơ. Mã có hiệu lực 5 phút.';
+  'Nếu thông tin đủ điều kiện, OTP sẽ được gửi qua SMS của số điện thoại đã lưu trong hồ sơ. Mã có hiệu lực 5 phút.';
 const INVALID = 'Mã OTP không hợp lệ, đã hết hạn hoặc không thể liên kết hồ sơ';
 
 interface IdentityChallenge {
   id: string;
   patientAccountId: string;
   patientId: string | null;
-  otpDigest: string;
+  verificationSid: string;
   contactDigest: string | null;
   attempts: number;
 }
@@ -42,7 +42,7 @@ export class PatientIdentityLinkService {
   constructor(
     private readonly db: DataSource,
     private readonly redis: RedisService,
-    private readonly sms: SpeedSmsDeliveryService,
+    private readonly sms: TwilioDeliveryService,
   ) {}
 
   private assertPatient(actor: AccountActor) {
@@ -53,10 +53,7 @@ export class PatientIdentityLinkService {
   private async limit(key: string, maximum: number) {
     const redisKey = `auth:patient:identity-link:${key}`;
     if (
-      (await this.redis.incrementWithExpiry(
-        redisKey,
-        WINDOW_SECONDS,
-      )) > maximum
+      (await this.redis.incrementWithExpiry(redisKey, WINDOW_SECONDS)) > maximum
     ) {
       const retryAfter = Math.max(1, await this.redis.getTTL(redisKey));
       throw new HttpException(
@@ -75,10 +72,6 @@ export class PatientIdentityLinkService {
     );
   }
 
-  private otpDigest(id: string, accountId: string, otp: string) {
-    return this.sms.digest(`otp:${id}:${accountId}:${otp}`);
-  }
-
   private challengeKey(id: string) {
     return `auth:patient:identity-link:challenge:${id}`;
   }
@@ -94,7 +87,7 @@ export class PatientIdentityLinkService {
       if (
         challenge.id !== id ||
         typeof challenge.patientAccountId !== 'string' ||
-        typeof challenge.otpDigest !== 'string' ||
+        typeof challenge.verificationSid !== 'string' ||
         typeof challenge.attempts !== 'number'
       )
         return null;
@@ -113,7 +106,6 @@ export class PatientIdentityLinkService {
     await this.limit(`request:identity:${this.sms.digest(identityNumber)}`, 5);
 
     const id = randomUUID();
-    const otp = randomInt(0, 1_000_000).toString().padStart(6, '0');
     const expiresAt = new Date(Date.now() + TTL_SECONDS * 1000);
     const result = await this.db.transaction(async (manager) => {
       const account = await manager.getRepository(PatientAccount).findOne({
@@ -159,7 +151,7 @@ export class PatientIdentityLinkService {
         id,
         patientAccountId: actor.id,
         patientId: patient?.id ?? null,
-        otpDigest: this.otpDigest(id, actor.id, otp),
+        verificationSid: '',
         contactDigest: patient ? this.fingerprint(patient) : null,
         attempts: 0,
         phone: patient?.phone.trim(),
@@ -167,7 +159,7 @@ export class PatientIdentityLinkService {
     });
 
     const { phone, ...challenge } = result;
-    // This ephemeral state, including the OTP digest, is never written to PostgreSQL.
+    // This ephemeral state, including the verification SID, is never written to PostgreSQL.
     await this.redis.setStrict(
       this.challengeKey(id),
       JSON.stringify(challenge),
@@ -175,7 +167,12 @@ export class PatientIdentityLinkService {
     );
     if (phone) {
       try {
-        await this.sms.send(phone, otp, expiresAt);
+        const verificationSid = await this.sms.send(phone, expiresAt);
+        await this.redis.compareAndSetStrict(
+          this.challengeKey(id),
+          JSON.stringify(challenge),
+          JSON.stringify({ ...challenge, verificationSid }),
+        );
       } catch {
         await this.redis.delStrict(this.challengeKey(id));
         this.logger.warn('Patient profile OTP delivery failed');
@@ -205,11 +202,7 @@ export class PatientIdentityLinkService {
       )
         break;
 
-      const digest = Buffer.from(this.otpDigest(challengeId, actor.id, otp));
-      const savedDigest = Buffer.from(stored.challenge.otpDigest);
-      const valid =
-        digest.length === savedDigest.length &&
-        timingSafeEqual(digest, savedDigest);
+      const valid = await this.sms.check(stored.challenge.verificationSid, otp);
       const attempts = stored.challenge.attempts + 1;
       const replacement =
         valid || attempts >= 5

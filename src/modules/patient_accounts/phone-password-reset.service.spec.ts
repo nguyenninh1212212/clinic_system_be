@@ -29,7 +29,10 @@ describe('Phone password recovery', () => {
     sms = {
       assertConfigured: jest.fn(),
       digest: (s: string) => `digest:${s}`,
-      send: jest.fn(),
+      send: jest.fn().mockResolvedValue('VE' + 'b'.repeat(32)),
+      check: jest.fn(
+        async (sid, code) => sid === 'VE' + 'b'.repeat(32) && code === '123456',
+      ),
     };
     accounts = {
       find: jest.fn().mockResolvedValue([account]),
@@ -50,10 +53,12 @@ describe('Phone password recovery', () => {
       sessions,
     );
   });
-  it('sends a six-digit OTP, stores only its digest for five minutes and consumes it once', async () => {
+  it('starts Verify, stores its SID for five minutes and consumes the challenge once', async () => {
     const result = await service.request('+84901234567', 'ip');
-    const otp = sms.send.mock.calls[0][1];
-    expect(otp).toMatch(/^\d{6}$/);
+    const otp = '123456';
+    expect(sms.send.mock.calls[0][1]).toBeInstanceOf(Date);
+    expect([...state.values()][0]).toContain('verificationSid');
+    expect(JSON.parse([...state.values()][0])).not.toHaveProperty('otp');
     expect(sms.send.mock.calls[0][0]).toBe('0901234567');
     expect(redis.setStrict.mock.calls[0][2]).toBe(300);
     await service.reset(result.challengeId, otp, 'password', 'ip');
@@ -68,7 +73,9 @@ describe('Phone password recovery', () => {
   });
   it('reports the remaining wait and allows requests once the limit expires', async () => {
     redis.incrementWithExpiry.mockResolvedValueOnce(21);
-    const error = await service.request(account.phone, 'ip').catch((err) => err);
+    const error = await service
+      .request(account.phone, 'ip')
+      .catch((err) => err);
     expect(error.getResponse()).toEqual({
       message: 'Đã vượt quá số lần thử. Vui lòng thử lại sau 42 giây.',
       retryAfter: 42,
@@ -85,7 +92,7 @@ describe('Phone password recovery', () => {
   });
   it('locks the challenge after five incorrect guesses', async () => {
     const result = await service.request(account.phone);
-    const otp = sms.send.mock.calls[0][1];
+    const otp = '123456';
     const wrong = otp === '000000' ? '111111' : '000000';
     for (let i = 0; i < 5; i++)
       await expect(
@@ -103,7 +110,7 @@ describe('Phone password recovery', () => {
   });
   it('rejects changed account credentials and expired challenges', async () => {
     const result = await service.request(account.phone);
-    const otp = sms.send.mock.calls[0][1];
+    const otp = '123456';
     accounts.findOne.mockResolvedValue({ ...account, authVersion: 3 });
     await expect(
       service.reset(result.challengeId, otp, 'password'),

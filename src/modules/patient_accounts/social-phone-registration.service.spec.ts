@@ -30,7 +30,10 @@ describe('Social registration requires phone verification', () => {
     sms = {
       assertConfigured: jest.fn(),
       digest: (s: string) => `digest:${s}`,
-      send: jest.fn(),
+      send: jest.fn().mockResolvedValue('VE' + 'b'.repeat(32)),
+      check: jest.fn(
+        async (sid, code) => sid === 'VE' + 'b'.repeat(32) && code === '123456',
+      ),
     };
     accounts = {
       socialPhoneRequired: jest.fn().mockResolvedValue(true),
@@ -46,7 +49,7 @@ describe('Social registration requires phone verification', () => {
     await expect(service.complete(intent, '123456')).rejects.toThrow();
     await service.request(intent, '+84901234567');
     expect(accounts.loginWithSocialProfile).not.toHaveBeenCalled();
-    const otp = sms.send.mock.calls[0][1];
+    const otp = '123456';
     await expect(service.complete(intent, otp)).resolves.toEqual({
       accessToken: 'session',
     });
@@ -64,7 +67,7 @@ describe('Social registration requires phone verification', () => {
   it('locks after five incorrect OTPs and never creates the account', async () => {
     const intent = (await service.begin(profile))!;
     await service.request(intent, '0901234567');
-    const otp = sms.send.mock.calls[0][1];
+    const otp = '123456';
     const wrong = otp === '000000' ? '111111' : '000000';
     for (let i = 0; i < 5; i++)
       await expect(service.complete(intent, wrong)).rejects.toThrow();

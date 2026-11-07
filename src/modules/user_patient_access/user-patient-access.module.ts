@@ -1,5 +1,5 @@
 import { PatientIdentityLinkService } from './patient-identity-link.service';
-import { SpeedSmsDeliveryService } from './speedsms-delivery.service';
+import { TwilioDeliveryService } from './twilio-delivery.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserPatientAccessService } from './user-patient-access.service';
@@ -22,7 +22,7 @@ import { PatientAccount } from '../patient_accounts/entities/patient-account.ent
   providers: [
     UserPatientAccessService,
     PatientIdentityLinkService,
-    SpeedSmsDeliveryService,
+    TwilioDeliveryService,
   ],
   exports: [UserPatientAccessService],
 })

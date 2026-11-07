@@ -10,7 +10,7 @@ import { PatientAccountsService } from './patient-accounts.service';
 import { PasswordResetDeliveryService } from './password-reset-delivery.service';
 import { PhonePasswordResetService } from './phone-password-reset.service';
 import { SocialPhoneRegistrationService } from './social-phone-registration.service';
-import { SpeedSmsDeliveryService } from '../user_patient_access/speedsms-delivery.service';
+import { TwilioDeliveryService } from '../user_patient_access/twilio-delivery.service';
 import { PatientAuthController } from '../auth/patient-auth.controller';
 import { SocialAuthService } from '../auth/social-auth.service';
 import { GoogleStrategy } from '../auth/strategies/google.strategy';
@@ -36,7 +36,7 @@ import {
     PasswordResetDeliveryService,
     PhonePasswordResetService,
     SocialPhoneRegistrationService,
-    SpeedSmsDeliveryService,
+    TwilioDeliveryService,
     SocialAuthService,
     GoogleStrategy,
     FacebookStrategy,
