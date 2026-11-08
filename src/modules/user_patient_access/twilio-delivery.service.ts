@@ -60,6 +60,7 @@ export class TwilioDeliveryService {
     body: URLSearchParams,
   ): Promise<{ status: string; sid: string } | null> {
     const { accountSid, authToken, serviceSid } = this.config();
+    let diagnostic = 'network or invalid response';
     try {
       const response = await fetch(
         `https://verify.twilio.com/v2/Services/${serviceSid}/${resource}`,
@@ -76,7 +77,21 @@ export class TwilioDeliveryService {
       );
       if (resource === 'VerificationCheck' && response.status === 404)
         return null;
-      if (!response.ok) throw new Error('Twilio Verify HTTP failure');
+      if (!response.ok) {
+        diagnostic = `HTTP ${response.status}`;
+        const errorBody: unknown = await response.json().catch(() => null);
+        if (
+          errorBody &&
+          typeof errorBody === 'object' &&
+          'code' in errorBody &&
+          typeof errorBody.code === 'number' &&
+          Number.isInteger(errorBody.code) &&
+          errorBody.code >= 10000 &&
+          errorBody.code <= 99999
+        )
+          diagnostic += `, Twilio code ${errorBody.code}`;
+        throw new Error('Twilio Verify HTTP failure');
+      }
       const result: unknown = await response.json();
       if (
         !result ||
@@ -90,7 +105,8 @@ export class TwilioDeliveryService {
         throw new Error('Invalid Verify response');
       return { sid: result.sid, status: result.status };
     } catch {
-      this.logger.error('Twilio Verify request failed');
+      // Provider messages and network errors can contain phone numbers or secrets.
+      this.logger.error(`Twilio Verify request failed: ${diagnostic}`);
       throw new ServiceUnavailableException(
         'Twilio Verify temporarily unavailable',
       );

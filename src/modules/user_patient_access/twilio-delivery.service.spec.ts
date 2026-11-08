@@ -1,4 +1,4 @@
-import { ServiceUnavailableException } from '@nestjs/common';
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { TwilioDeliveryService } from './twilio-delivery.service';
 
 describe('Twilio Verify', () => {
@@ -113,5 +113,28 @@ describe('Twilio Verify', () => {
   it('handles network failures', async () => {
     fetchMock.mockRejectedValue(new Error('network error'));
     await expect(send()).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+  it('requires a service SID before calling Twilio', async () => {
+    delete process.env.TWILIO_VERIFY_SERVICE_SID;
+    await expect(send()).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it('logs HTTP status and provider code without sensitive response fields', async () => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({
+        code: 20003,
+        message: 'test-token +84901234567 123456',
+      }),
+    });
+    await expect(send()).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(log).toHaveBeenCalledWith(
+      'Twilio Verify request failed: HTTP 401, Twilio code 20003',
+    );
+    expect(JSON.stringify(log.mock.calls)).not.toContain('test-token');
+    expect(JSON.stringify(log.mock.calls)).not.toContain('+84901234567');
+    expect(JSON.stringify(log.mock.calls)).not.toContain('123456');
   });
 });
