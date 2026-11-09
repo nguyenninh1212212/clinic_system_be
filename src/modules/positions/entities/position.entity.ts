@@ -1,18 +1,13 @@
-import {
-  Entity,
-  Column,
-  PrimaryGeneratedColumn,
-  OneToMany,
-} from 'typeorm';
+import { Column, Entity, OneToMany, PrimaryGeneratedColumn } from 'typeorm';
 import { BaseEntity } from '../../base/base.entity';
 import { User } from '../../users/entities/user.entity';
 
 export enum PositionLevel {
   INTERN = 'INTERN',
   STAFF = 'STAFF',
-  MANAGER = 'MANAGER',
-  DEPUTY = 'DEPUTY',
   LEADER = 'LEADER',
+  DEPUTY = 'DEPUTY',
+  MANAGER = 'MANAGER',
   DIRECTOR = 'DIRECTOR',
   ADMIN = 'ADMIN',
 }
@@ -23,20 +18,17 @@ export class Position extends BaseEntity {
   id: number;
 
   @Column({ name: 'position_code', unique: true })
-  positionCode: string; // Mã vị trí (VD: HR_MANAGER, IT_DEV_SENIOR)
+  positionCode: string;
 
   @Column({ name: 'position_title' })
-  positionTitle: string; // Tên vị trí
+  positionTitle: string;
 
-  @Column({ nullable: true })
+  @Column({ nullable: true, type: 'text' })
   description: string;
-
-  @Column({ name: 'department_id', nullable: true })
-  departmentId: number;
 
   @Column({ type: 'enum', enum: PositionLevel, default: PositionLevel.STAFF })
   level: PositionLevel;
 
-  @OneToMany(() => User, (user) => user.position)
+  @OneToMany(() => User, (user) => user.position, { eager: false })
   users: User[];
 }

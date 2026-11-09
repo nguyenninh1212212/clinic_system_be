@@ -9,7 +9,10 @@ function removeVietnameseTones(str: string): string {
 export function generateShortName(fullName: string): string {
   if (!fullName) return '';
 
-  const parts = removeVietnameseTones(fullName).trim().split(/\s+/).filter(Boolean);
+  const parts = removeVietnameseTones(fullName)
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
 
   if (parts.length === 1) {
     return parts[0];

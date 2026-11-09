@@ -2,6 +2,7 @@
 import { Global, Module } from '@nestjs/common';
 import { createClient } from 'redis';
 import { RedisService } from './redis-cache.service';
+import { CacheHelper } from './cache.helper';
 
 @Global()
 @Module({
@@ -23,7 +24,8 @@ import { RedisService } from './redis-cache.service';
       },
     },
     RedisService,
+    CacheHelper,
   ],
-  exports: [RedisService, 'REDIS_CLIENT'],
+  exports: [RedisService, CacheHelper, 'REDIS_CLIENT'],
 })
 export class RedisModule {}

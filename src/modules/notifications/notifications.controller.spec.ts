@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { NotificationsController } from './notifications.controller';
 import { NotificationsService } from './notifications.service';
+import { SessionService } from 'src/core/identity/session.service';
 
 describe('NotificationsController', () => {
   let controller: NotificationsController;
@@ -8,7 +9,10 @@ describe('NotificationsController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [NotificationsController],
-      providers: [NotificationsService],
+      providers: [
+        { provide: NotificationsService, useValue: {} },
+        { provide: SessionService, useValue: {} },
+      ],
     }).compile();
 
     controller = module.get<NotificationsController>(NotificationsController);

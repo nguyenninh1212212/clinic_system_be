@@ -1,5 +1,13 @@
 import { Type } from 'class-transformer';
-import { IsDateString, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateIf } from 'class-validator';
+import {
+  IsDateString,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 
 export class CreateWorkScheduleWorkerDto {
   @ValidateIf((dto: CreateWorkScheduleWorkerDto) => !dto.userId)

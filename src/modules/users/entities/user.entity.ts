@@ -1,6 +1,5 @@
-import { Notification } from 'src/modules/notifications/entities/notification.entity';
-
 import {
+  Check,
   Column,
   Entity,
   JoinColumn,
@@ -8,26 +7,33 @@ import {
   ManyToMany,
   ManyToOne,
   OneToMany,
-  OneToOne,
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { BaseEntity } from '../../base/base.entity';
-
 import { Permission } from '../../permissions/entities/permission.entity';
 import { Position } from '../../positions/entities/position.entity';
 import { UserRole } from './../../../core/enums/commom.enum';
-
+import { UserProvider } from './user-provider.entity';
 
 @Entity('users')
+@Check(
+  'CHK_users_role',
+  "role::text IN ('ADMIN', 'SUPER_ADMIN', 'MANAGER', 'STAFF', 'DOCTOR')",
+)
 export class User extends BaseEntity {
+  @Column({ name: 'auth_version', type: 'int', default: 0 })
+  authVersion: number;
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
   @Column({ unique: true })
   email: string;
 
-  @Column()
-  password: string;
+  @Column({ type: 'varchar', nullable: true, unique: true })
+  username: string | null;
+
+  @Column({ nullable: true, select: false })
+  password?: string;
 
   @Column({ name: 'avatar', nullable: true })
   avatar: string;
@@ -35,19 +41,18 @@ export class User extends BaseEntity {
   @Column({ name: 'full_name' })
   fullName: string;
 
-  @Column({ type: 'enum', enum: UserRole, default: UserRole.USER })
+  @Column({ name: 'phone', unique: true, nullable: true })
+  phone: string;
+
+  @Column({ type: 'enum', enum: UserRole, default: UserRole.STAFF })
   role: UserRole;
-
-  @Column({ name: 'department_id', nullable: true })
-  departmentId: number;
-
-
   @Column({ name: 'position_id', nullable: true })
   positionId: number;
 
-  @ManyToOne(() => Position, (position) => position.users, {
-    eager: false,
+  @ManyToOne(() => Position, (position: Position) => position.users, {
     nullable: true,
+    eager: false,
+    onDelete: 'SET NULL',
   })
   @JoinColumn({ name: 'position_id' })
   position: Position;
@@ -62,10 +67,8 @@ export class User extends BaseEntity {
   })
   permissions: Permission[];
 
-  @OneToMany(() => Notification, (notification) => notification.user, {
-    eager: false,
+  @OneToMany(() => UserProvider, (provider) => provider.user, {
+    cascade: true,
   })
-  notifications: Notification[];
-
-
+  providers: UserProvider[];
 }

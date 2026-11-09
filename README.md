@@ -96,3 +96,7 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+## Patient AI chatbot
+
+See [AI_CHAT.md](./AI_CHAT.md) for the FastAPI integration, local setup and tests.

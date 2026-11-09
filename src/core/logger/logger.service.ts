@@ -29,7 +29,12 @@ export class LoggerService {
   }
 
   // Auth-specific logging methods
-  logUserLogin(userId: string, email: string, ipAddress: string, userAgent: string) {
+  logUserLogin(
+    userId: string,
+    email: string,
+    ipAddress: string,
+    userAgent: string,
+  ) {
     this.log('User login successful', 'AuthService', {
       userId,
       email,

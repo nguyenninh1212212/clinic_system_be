@@ -6,7 +6,8 @@ export const Error = {
   EMAIL_ALREADY_EXISTS: 'Email đã tồn tại',
   INVALID_TOKEN: 'Token không hợp lệ',
   SOMETHING_WENT_WRONG: 'Lỗi không xác định',
-  VALIDATE_PASSWORD: 'Mật khẩu phải có ít nhất 8 ký tự và bao gồm chữ cái in hoa, chữ cái thường, số và ký tự đặc biệt',
+  VALIDATE_PASSWORD:
+    'Mật khẩu phải có ít nhất 8 ký tự và bao gồm chữ cái in hoa, chữ cái thường, số và ký tự đặc biệt',
   TOO_MANY_REQUESTS: 'Quá nhiều lần đăng nhập, vui lòng thử lại sau',
 };
 export const MessageConstants = {

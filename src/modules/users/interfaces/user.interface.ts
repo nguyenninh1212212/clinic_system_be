@@ -1,9 +1,20 @@
+import { PermissionAction, ResourceType } from 'src/core/enums/commom.enum';
+
+export interface IUserPermission {
+  id: number;
+  permissionCode: string;
+  action: PermissionAction;
+  resource: ResourceType;
+  isActive: boolean;
+}
+
 export interface IUser {
   id: string;
   fullName: string;
   email: string;
   role: string;
   avatar?: string;
+  phone?: string;
   departmentId?: number;
   positionId?: number;
   isActive?: boolean;
@@ -19,6 +30,7 @@ export interface IUser {
     description: string;
     level: string;
   };
+  permissions?: IUserPermission[];
 }
 
 export interface IUserPaginationFilter {
@@ -26,7 +38,8 @@ export interface IUserPaginationFilter {
   limit: number;
   search?: string;
   role?: string;
-  departmentId?: number;
+  isDoctor?: number;
+  positionId?: number;
   isActive?: boolean;
 }
 

@@ -6,11 +6,71 @@ import type { RedisClientType } from 'redis';
 export class RedisService implements OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
 
-  constructor(@Inject('REDIS_CLIENT') private readonly client: RedisClientType) {}
+  constructor(
+    @Inject('REDIS_CLIENT') private readonly client: RedisClientType,
+  ) {}
 
   async onModuleDestroy() {
     await this.client.disconnect();
     this.logger.log('Redis disconnected');
+  }
+
+  getStrict(key: string): Promise<string | null> {
+    return this.client.get(key);
+  }
+  async setStrict(key: string, value: string, ttl: number): Promise<void> {
+    await this.client.set(key, value, { EX: ttl });
+  }
+  async delStrict(key: string): Promise<void> {
+    await this.client.del(key);
+  }
+  async zAddStrict(key: string, score: number, value: string): Promise<void> {
+    await this.client.zAdd(key, { score, value });
+  }
+  zRangeStrict(key: string, start: number, stop: number): Promise<string[]> {
+    return this.client.zRange(key, start, stop, { REV: true });
+  }
+  async zRemStrict(key: string, ...values: string[]): Promise<void> {
+    if (values.length) await this.client.zRem(key, values);
+  }
+  async zRemRangeByScoreStrict(
+    key: string,
+    min: number,
+    max: number,
+  ): Promise<void> {
+    await this.client.zRemRangeByScore(key, min, max);
+  }
+  async expireStrict(key: string, ttl: number): Promise<void> {
+    await this.client.expire(key, ttl);
+  }
+  /** Atomically replace a value only if it is unchanged; null consumes it. */
+  async compareAndSetStrict(
+    key: string,
+    expected: string,
+    replacement: string | null,
+  ): Promise<boolean> {
+    return (
+      Number(
+        await this.client.eval(
+          "local v=redis.call('GET',KEYS[1]); if not v or v~=ARGV[1] then return 0 end; if ARGV[2]=='' then redis.call('DEL',KEYS[1]) else redis.call('SET',KEYS[1],ARGV[2],'KEEPTTL') end; return 1",
+          { keys: [key], arguments: [expected, replacement ?? ''] },
+        ),
+      ) === 1
+    );
+  }
+  async deleteSessionIfMatches(key: string, sessionId: string): Promise<void> {
+    await this.client.eval(
+      "local v=redis.call('GET',KEYS[1]); if v and cjson.decode(v).sessionId==ARGV[1] then return redis.call('DEL',KEYS[1]) end return 0",
+      { keys: [key], arguments: [sessionId] },
+    );
+  }
+  async incrementWithExpiry(key: string, ttl: number): Promise<number> {
+    return Number(
+      await this.client.eval(
+        "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('EXPIRE',KEYS[1],ARGV[1]) end return n",
+        { keys: [key], arguments: [String(ttl)] },
+      ),
+    );
   }
 
   async get(key: string): Promise<string | null> {

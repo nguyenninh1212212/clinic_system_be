@@ -1,41 +1,38 @@
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
-import { RedisService } from '../cache/redis-cache.service';
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { SessionService } from '../identity/session.service';
+import { AccountActor, AccountType } from '../identity/account-type';
 
 @Injectable()
 export class JwtGuard implements CanActivate {
-  constructor(
-    private jwtService: JwtService,
-    private readonly redisService: RedisService,
-  ) {}
-
+  protected readonly types: readonly AccountType[] = [AccountType.STAFF];
+  constructor(protected readonly sessions: SessionService) {}
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest();
-    const token = this.extractTokenFromHeader(request);
-    if (!token) {
-      throw new UnauthorizedException('Token không hợp lệ');
-    }
-    try {
-      const payload = await this.jwtService.verifyAsync(token, {
-        secret: process.env.JWT_SECRET,
-      });
-      const storedSessionId = await this.redisService.get(`user_session:${payload.id}`);
-      if (storedSessionId !== payload.sessionId) {
-        throw new UnauthorizedException('Phiên đăng nhập không hợp lệ');
-      }
-      const isActive = await this.redisService.get(`user_active:${payload.id}`);
-      if (isActive === 'false') {
-        throw new UnauthorizedException('Tài khoản không hoạt động');
-      }
-      request.user = payload;
-    } catch {
-      throw new UnauthorizedException('Token không hợp lệ');
-    }
+    const request = context.switchToHttp().getRequest<{
+      headers: { authorization?: string };
+      user?: AccountActor;
+    }>();
+    const [scheme, token, extra] =
+      request.headers.authorization?.split(' ') ?? [];
+    if (scheme !== 'Bearer' || !token || extra)
+      throw new UnauthorizedException('You should not be here');
+    request.user = await this.sessions.authenticate(token);
     return true;
   }
-
-  private extractTokenFromHeader(request: any): string | undefined {
-    const [type, token] = request.headers.authorization?.split(' ') ?? [];
-    return type === 'Bearer' ? token : undefined;
-  }
+}
+@Injectable()
+export class PatientJwtGuard extends JwtGuard {
+  protected readonly types = [AccountType.PATIENT];
+}
+@Injectable()
+export class AnyAccountJwtGuard extends JwtGuard {
+  protected readonly types = [
+    AccountType.STAFF,
+    AccountType.PATIENT,
+    AccountType.DOCTOR,
+  ];
 }

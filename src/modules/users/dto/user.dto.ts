@@ -1,5 +1,17 @@
-import { IsArray, IsBoolean, IsEnum, IsNotEmpty, IsNumber, IsOptional, IsString } from 'class-validator';
+import {
+  IsArray,
+  ArrayUnique,
+  IsBoolean,
+  IsEnum,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+} from 'class-validator';
 import { Type } from 'class-transformer';
+import { STAFF_ROLES } from 'src/core/identity/account-type';
 import { UserRole } from 'src/core/enums/commom.enum';
 
 export class CreateUserDto {
@@ -17,12 +29,8 @@ export class CreateUserDto {
 
   @IsNotEmpty()
   @IsEnum(UserRole)
+  @IsIn(STAFF_ROLES)
   role: UserRole;
-
-  @IsNotEmpty()
-  @IsNumber()
-  @Type(() => Number)
-  departmentId: number;
 
   @IsNotEmpty()
   @IsNumber()
@@ -37,6 +45,13 @@ export class CreateUserDto {
   @IsOptional()
   @IsString()
   avatar: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Type(() => Number)
+  permissions?: number[];
 }
 export class UpdateUserDto {
   @IsNotEmpty()
@@ -45,12 +60,8 @@ export class UpdateUserDto {
 
   @IsNotEmpty()
   @IsEnum(UserRole)
+  @IsIn(STAFF_ROLES)
   role: UserRole;
-
-  @IsNotEmpty()
-  @IsNumber()
-  @Type(() => Number)
-  departmentId: number;
 
   @IsNotEmpty()
   @IsNumber()
@@ -60,10 +71,20 @@ export class UpdateUserDto {
   @IsNotEmpty()
   @IsBoolean()
   isActive: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Type(() => Number)
+  permissions?: number[];
 }
 export class UpdateUserPermissionDto {
   @IsNotEmpty()
   @IsArray()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Type(() => Number)
   permissions: number[];
 }
 export class ChangePasswordDto {

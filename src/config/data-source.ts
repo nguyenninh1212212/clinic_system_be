@@ -11,7 +11,8 @@ export const AppDataSource = new DataSource({
   database: process.env.DB_DATABASE,
   ssl: process.env.DB_SSL === 'true',
   entities: DATABASE_ENTITIES,
-  migrations: ['src/migrations/*.ts'],
+  migrations: [__dirname + '/../migrations/*{.ts,.js}'],
+  migrationsTransactionMode: 'each',
   synchronize: false,
   logging: true,
 });
