@@ -17,6 +17,8 @@ lerna-debug.log*
 
 # Tests
 /coverage
+/test/functional/results/
+/test/functional/jest-results.json
 /.nyc_output
 
 # IDEs and editors
