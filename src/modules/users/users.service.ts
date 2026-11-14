@@ -274,7 +274,7 @@ export class UsersService {
       positionId: user.positionId,
       isActive: user.isActive,
       createdAt: user.createdAt,
-      avatar: `${process.env.CLOUDINARY_URL}/${process.env.CLOUDINARY_NAME}/${user.avatar}`,
+      avatar: `${process.env.CLOUDINARY_ASSET_BASE_URL || process.env.CLOUDINARY_URL}/${process.env.CLOUDINARY_NAME}/${user.avatar}`,
     }));
 
     return {

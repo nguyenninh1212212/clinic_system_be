@@ -111,7 +111,7 @@ export class DoctorsService {
     const [data, total] = await this.doctorRepo.findAndCount(options);
 
     const avatarBaseUrl = [
-      process.env.CLOUDINARY_URL?.replace(/\/+$/, ''),
+      (process.env.CLOUDINARY_ASSET_BASE_URL || process.env.CLOUDINARY_URL)?.replace(/\/+$/, ''),
       process.env.CLOUDINARY_NAME?.replace(/^\/+|\/+$/g, ''),
     ]
       .filter(Boolean)
@@ -144,7 +144,7 @@ export class DoctorsService {
     });
     if (!doctor) throw new NotFoundException(`Không tìm thấy bác sĩ ID: ${id}`);
     const avatarBaseUrl = [
-      process.env.CLOUDINARY_URL?.replace(/\/+$/, ''),
+      (process.env.CLOUDINARY_ASSET_BASE_URL || process.env.CLOUDINARY_URL)?.replace(/\/+$/, ''),
       process.env.CLOUDINARY_NAME?.replace(/^\/+|\/+$/g, ''),
     ]
       .filter(Boolean)
