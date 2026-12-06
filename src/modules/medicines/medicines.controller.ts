@@ -32,7 +32,6 @@ import { File } from 'buffer';
   UserRole.SUPER_ADMIN,
   UserRole.MANAGER,
   UserRole.STAFF,
-  UserRole.DOCTOR,
 )
 @Controller('medicines')
 export class MedicinesController {

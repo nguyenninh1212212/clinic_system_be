@@ -60,9 +60,7 @@ export class SessionService {
   }
 
   publicAccount(account: User | PatientAccount, accountType: AccountType) {
-    const staff = [AccountType.STAFF, AccountType.DOCTOR].includes(accountType)
-      ? (account as User)
-      : undefined;
+    const staff = accountType === AccountType.STAFF ? (account as User) : undefined;
     return {
       id: account.id,
       email: account.email ?? '',
@@ -73,6 +71,7 @@ export class SessionService {
       avatar: account.avatar,
       accountType,
       role: accountType === AccountType.STAFF ? staff!.role : UserRole.USER,
+      ...(staff ? { staffCategory: staff.staffCategory } : {}),
       ...(staff
         ? {
             permissions: (staff.permissions || [])

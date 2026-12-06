@@ -12,7 +12,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { STAFF_ROLES } from 'src/core/identity/account-type';
-import { UserRole } from 'src/core/enums/commom.enum';
+import { StaffCategory, UserRole } from 'src/core/enums/commom.enum';
 
 export class CreateUserDto {
   @IsNotEmpty()
@@ -31,6 +31,10 @@ export class CreateUserDto {
   @IsEnum(UserRole)
   @IsIn(STAFF_ROLES)
   role: UserRole;
+
+  @IsOptional()
+  @IsEnum(StaffCategory)
+  staffCategory?: StaffCategory;
 
   @IsNotEmpty()
   @IsNumber()
@@ -62,6 +66,10 @@ export class UpdateUserDto {
   @IsEnum(UserRole)
   @IsIn(STAFF_ROLES)
   role: UserRole;
+
+  @IsOptional()
+  @IsEnum(StaffCategory)
+  staffCategory?: StaffCategory;
 
   @IsNotEmpty()
   @IsNumber()

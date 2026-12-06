@@ -5,11 +5,16 @@ import { AiChatRecommendationsService } from './ai-chat-recommendations.service'
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { AiChatController } from './ai-chat.controller';
+import { DoctorAiChatController } from './doctor-ai-chat.controller';
 import { AiChatService } from './ai-chat.service';
+import { AiChatPatientContextService } from './ai-chat-patient-context.service';
+import { UserPatientAccessModule } from '../user_patient_access/user-patient-access.module';
+import { Appointment } from '../appointments/entities/appointment.entity';
+import { Patient } from '../patients/entities/patient.entity';
 
 @Module({
-  imports: [ConfigModule, TypeOrmModule.forFeature([Doctor, Specialty])],
-  controllers: [AiChatController],
-  providers: [AiChatService, AiChatRecommendationsService],
+  imports: [ConfigModule, UserPatientAccessModule, TypeOrmModule.forFeature([Doctor, Specialty, Appointment, Patient])],
+  controllers: [AiChatController, DoctorAiChatController],
+  providers: [AiChatService, AiChatRecommendationsService, AiChatPatientContextService],
 })
 export class AiChatModule {}

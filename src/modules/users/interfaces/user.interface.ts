@@ -1,4 +1,4 @@
-import { PermissionAction, ResourceType } from 'src/core/enums/commom.enum';
+import { StaffCategory, PermissionAction, ResourceType } from 'src/core/enums/commom.enum';
 
 export interface IUserPermission {
   id: number;
@@ -13,6 +13,7 @@ export interface IUser {
   fullName: string;
   email: string;
   role: string;
+  staffCategory?: StaffCategory;
   avatar?: string;
   phone?: string;
   departmentId?: number;

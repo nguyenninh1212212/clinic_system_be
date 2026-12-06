@@ -2,6 +2,7 @@ import type { DoctorDegree } from '../../core/enums/commom.enum';
 import { Transform } from 'class-transformer';
 import {
   IsOptional,
+  IsArray,
   IsString,
   IsUUID,
   MaxLength,
@@ -23,6 +24,12 @@ export class AiChatDto {
   @IsOptional()
   @IsUUID('4')
   conversation_id?: string;
+
+  @ApiPropertyOptional({ type: [String], maxItems: 5 })
+  @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true })
+  document_ids?: string[];
 }
 
 export interface BookingRecommendation {
@@ -49,6 +56,15 @@ export interface AiChatResponse {
   finished: boolean;
   llm_used: boolean;
   warning: string | null;
+  triage?: {
+    intent: 'medical_question' | 'hospital_info' | 'patient_record' | 'symptoms' | 'appointment' | 'other';
+    urgency: 'emergency' | 'urgent' | 'routine' | 'unknown';
+    symptoms: string[];
+    reason: string;
+    recommended_action: string;
+    suggested_department: string | null;
+    triage_source: string;
+  } | null;
   department_triage: {
     suggested_department: string | null;
     score: number;

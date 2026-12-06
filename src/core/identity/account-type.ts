@@ -4,7 +4,6 @@ export enum AccountType {
   STAFF = 'STAFF',
   PATIENT = 'PATIENT',
   USER = 'USER',
-  DOCTOR = UserRole.DOCTOR,
 }
 
 export const STAFF_ROLES = [
@@ -12,7 +11,6 @@ export const STAFF_ROLES = [
   UserRole.SUPER_ADMIN,
   UserRole.MANAGER,
   UserRole.STAFF,
-  UserRole.DOCTOR,
 ] as const;
 
 export interface AccountActor {
@@ -20,6 +18,7 @@ export interface AccountActor {
   sub: string;
   accountType: AccountType;
   role: UserRole;
+  staffCategory?: import('../enums/commom.enum').StaffCategory;
   sessionId: string;
   email: string;
   phone?: string;

@@ -7,11 +7,14 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  UploadedFile,
+  UseInterceptors,
   Req,
   UseGuards,
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { ApiResponse } from '../../core/base/api-response';
@@ -43,11 +46,18 @@ export class AiChatController {
     return req.user.id;
   }
 
+  @Post('upload')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 15 * 1024 * 1024 } }))
+  async upload(@Req() req: Request, @UploadedFile() file?: Express.Multer.File) {
+    if (!file) throw new ForbiddenException('Thiếu tệp đính kèm.');
+    return ApiResponse.ok(await this.chatService.uploadDocument(req.user!.id, file, req.headers.authorization ?? '', req.user as any));
+  }
+
   @Post()
   @HttpCode(200)
   @ApiOperation({ summary: 'Trao đổi triệu chứng và nhận gợi ý khoa khám' })
   async chat(@Req() req: Request, @Body() dto: AiChatDto) {
-    return ApiResponse.ok(await this.chatService.chat(this.owner(req), dto));
+    return ApiResponse.ok(await this.chatService.chat(this.owner(req), dto, req.headers.authorization ?? '', req.user as typeof req.user & { authVersion: number }, true, true, dto.document_ids ?? []));
   }
 
   @Delete(':conversationId')
@@ -58,7 +68,7 @@ export class AiChatController {
     conversationId: string,
   ) {
     return ApiResponse.ok(
-      await this.chatService.reset(this.owner(req), conversationId),
+      await this.chatService.reset(this.owner(req), conversationId, req.headers.authorization ?? '', req.user as typeof req.user & { authVersion: number }),
     );
   }
 }

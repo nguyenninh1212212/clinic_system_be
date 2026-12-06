@@ -1,0 +1,81 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: clinic-backend-configs
+  namespace: clinic
+data:
+  PORT: "8000"
+
+  # =========================
+  # POSTGRES
+  # =========================
+  DB_HOST: "pg-26b7c2c2-smart-clinic-syste.e.aivencloud.com"    
+  DB_PORT: "10497"
+  DB_USERNAME: "avnadmin"
+  DB_PASSWORD: "AVNS_yaEh615irbqfNxf3j4J"
+  DB_DATABASE: "defaultdb"
+  DB_SSL: "true"
+
+  # =========================
+  # REDIS
+  # =========================
+  REDIS_HOST: "redis-17393.c278.us-east-1-4.ec2.cloud.redislabs.com"
+  REDIS_PORT: "17393"
+  REDIS_PASSWORD: "2HrxhAsXML4KFXnJbEJLekg4EDhapUM0"
+  REDIS_USERNAME: "default"
+  REDIS_TLS: "false"
+
+  # =========================
+  # RABBITMQ
+  # =========================
+
+  RABBITMQ_URL: "amqps://habqvtey:qn28K5jCGa4gYhLDIK1GUhqzd31uDjoH@beetle.lmq.cloudamqp.com/habqvtey"
+
+  # =========================
+  # JWT
+  # =========================
+  JWT_SECRET: "x7QWhJ0b2QkD+Kwk7jLmL7EYL+b2f2rl0mIMxgf6/FE="
+  JWT_EXPIRES_IN: "7d"
+
+  # =========================
+  # CORS
+  # =========================
+  CORS_ORIGIN: "http://localhost:3000,http://localhost:3001,https://clinic-management-system-fe-neon.vercel.app"
+
+  FACEBOOK_APP_ID: "123456789012345"
+  FACEBOOK_APP_SECRET: "abcdef1234567890abcdef1234567890"
+  FACEBOOK_CALLBACK_URL: "http://localhost:8000/api/v1/auth/patients/facebook/callback"
+
+  GOOGLE_CLIENT_ID: "125534448812-mk7d0r8ope0e9r3geqsccphg0i61o05v.apps.googleusercontent.com"
+  GOOGLE_CLIENT_SECRET: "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"
+  GOOGLE_CALLBACK_URL: ""
+
+  ZALOPAY_APP_ID: "2554"
+  ZALOPAY_KEY1: "sdngKKJmqEMzvh5QQcdD2A9XBSKUNaYn"
+  ZALOPAY_KEY2: "trMrHtvjo6myautxDUiAcYsVtaeQ8nhf"
+  ZALOPAY_CREATE_ORDER_URL: "https://sb-openapi.zalopay.vn/v2/create"
+  ZALOPAY_QUERY_ORDER_URL: "https://sb-openapi.zalopay.vn/v2/query"
+  ZALOPAY_REFUND_URL: "https://sb-openapi.zalopay.vn/v2/refund"
+  ZALOPAY_QUERY_REFUND_URL: "https://sb-openapi.zalopay.vn/v2/query_refund"
+  ZALOPAY_CALLBACK_URL: "https://your-public-api.example/api/v1/payments/zalopay/callback"
+  ZALOPAY_REDIRECT_URL: "http://localhost:3001/patient/invoices"
+
+  TWILIO_ACCOUNT_SID: "AC6e1e5b83791b8ba3c4815e698c73af73"
+  TWILIO_AUTH_TOKEN: "59e56b0b3ab674e216bd19877814f0c0"
+  TWILIO_FROM_NUMBER: ""
+  TWILIO_VERIFY_SERVICE_SID: "VAac96721630bd2b00fb201a17d9f7c761"
+  TWILIO_OTP_MESSAGE: "Ma OTP cua ban la {otp}. Khong chia se ma nay."
+  PATIENT_IDENTITY_OTP_SECRET: "14321b287f7545509f3fc5eeb2b1c5fa5aad36067ccfd0310508fe6cc01e6581"
+  CLOUDINARY_NAME: "dxpyuj1mm"
+  CLOUDINARY_API_KEY: "863938529749295"
+  CLOUDINARY_API_SECRET: "ezwBvkmvEwE7ZzquiJ35gNQW2PU"  
+  CLOUDINARY_URL: "https://res.cloudinary.com"
+
+  BASE_URL: "http://127.0.0.1:8000/api/v1"
+
+  AI_SERVICE_URL: "http://127.0.0.1:8002/api/v1"
+
+  PATIENT_CREDENTIALS_JSON: "[{\"identifier\":\"load-test-patient-01@example.test\",\"password\":\"change-me\"},{\"identifier\":\"load-test-patient-02@example.test\",\"password\":\"change-me\"}]"
+
+
+

@@ -23,7 +23,7 @@ import { ChartQueryDto } from 'src/core/dto/chart-query.dto';
 import { ApiResponse as AppResponse } from 'src/core/base/api-response';
 
 @UseGuards(JwtGuard, RolesGuard)
-@Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.STAFF,UserRole.DOCTOR)
+@Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN, UserRole.MANAGER, UserRole.STAFF)
 @Controller('triage-results')
 export class TriageResultsController {
   constructor(private readonly triageResultsService: TriageResultsService) {}
