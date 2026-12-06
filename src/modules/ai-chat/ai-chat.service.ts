@@ -36,7 +36,7 @@ export class AiChatService {
 
   private async request(
     path: string,
-    method: 'POST' | 'PUT' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     body?: unknown,
     extraHeaders: Record<string, string> = {},
   ): Promise<unknown> {
@@ -56,7 +56,7 @@ export class AiChatService {
       response = await fetch(`${base}${path}`, {
         method,
         headers: { 'Content-Type': 'application/json', ...extraHeaders },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: body === undefined || method === 'GET' ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(timeout),
       });
     } catch (error) {
@@ -232,15 +232,88 @@ export class AiChatService {
     };
   }
 
-  async uploadDocument(accountId: string, file: Express.Multer.File, authorization: string, principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string }): Promise<unknown> {
+  async uploadDocument(accountId: string, file: Express.Multer.File, authorization: string, principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string }, knowledgeBaseId?: string): Promise<unknown> {
     await this.syncUser(accountId, principal);
     const base = (this.config.get<string>('AI_SERVICE_URL') || 'http://127.0.0.1:8002/api/v1').replace(/\/+$/, '');
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(file.buffer)], { type: file.mimetype }), file.originalname);
-    const response = await fetch(`${base}/documents/upload`, { method: 'POST', headers: { Authorization: authorization }, body: form, signal: AbortSignal.timeout(60000) });
+    const uploadPath = knowledgeBaseId ? `/rag/knowledge-bases/${knowledgeBaseId}/documents` : '/documents/upload';
+    const response = await fetch(`${base}${uploadPath}`, { method: 'POST', headers: { Authorization: authorization }, body: form, signal: AbortSignal.timeout(60000) });
     if (!response.ok) throw new BadGatewayException('Không thể tải hoặc xử lý tệp đính kèm.');
     const payload = await response.json() as { data?: unknown };
     return payload?.data ?? payload;
+  }
+
+  async listKnowledgeBases(accountId: string, authorization: string, principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string }, page = 1, limit = 10) {
+    await this.syncUser(accountId, principal);
+    const result = await this.request(`/rag/knowledge-bases?page=${page}&limit=${limit}`, 'GET', undefined, { Authorization: authorization }) as {
+      data?: Array<{ id: string; name: string; visibility: string; can_manage: boolean }>;
+      metadata?: { pagination?: { page: number; limit: number; total: number; totalPages: number } };
+    } | null;
+    return {
+      data: result?.data ?? [],
+      pagination: result?.metadata?.pagination ?? { page, limit, total: 0, totalPages: 0 },
+    };
+  }
+
+  async createKnowledgeBase(accountId: string, body: { name: string; visibility: string }, authorization: string, principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string }) {
+    await this.syncUser(accountId, principal);
+    return this.request('/rag/knowledge-bases', 'POST', body, { Authorization: authorization });
+  }
+
+  async deleteKnowledgeBase(accountId: string, knowledgeBaseId: string, authorization: string, principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string }) {
+    await this.syncUser(accountId, principal);
+    await this.request(`/rag/knowledge-bases/${knowledgeBaseId}`, 'DELETE', undefined, { Authorization: authorization });
+    return { id: knowledgeBaseId, deleted: true };
+  }
+
+  async deleteKnowledgeBases(accountId: string, ids: string[], authorization: string, principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string }) {
+    await this.syncUser(accountId, principal);
+    const response = await this.request('/rag/knowledge-bases/bulk-delete', 'DELETE', { ids }, { Authorization: authorization }) as { data?: { deleted_ids?: string[] } } | null;
+    return response?.data?.deleted_ids ?? ids;
+  }
+
+  async listKnowledgeDocuments(accountId: string, knowledgeBaseId: string, authorization: string, principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string }) {
+    await this.syncUser(accountId, principal);
+    return this.request(`/rag/knowledge-bases/${knowledgeBaseId}/documents`, 'GET', undefined, { Authorization: authorization });
+  }
+
+  async getDocumentProcessingStatus(accountId: string, documentId: string, authorization: string, principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string }) {
+    await this.syncUser(accountId, principal);
+    return this.request(`/documents/${documentId}/processing-status`, 'GET', undefined, { Authorization: authorization });
+  }
+
+  async getOcrResult(accountId: string, documentId: string, authorization: string, principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string }) {
+    await this.syncUser(accountId, principal);
+    return this.request(`/documents/${documentId}/ocr-result`, 'GET', undefined, { Authorization: authorization });
+  }
+
+  async reviewOcrResult(accountId: string, documentId: string, body: { text: string; fields?: Record<string, unknown>; verified: boolean }, authorization: string, principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string }) {
+    await this.syncUser(accountId, principal);
+    return this.request(`/documents/${documentId}/ocr-result/review`, 'POST', body, { Authorization: authorization });
+  }
+
+  async getDocumentContent(accountId: string, documentId: string, authorization: string, principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string }) {
+    await this.syncUser(accountId, principal);
+    const base = (this.config.get<string>('AI_SERVICE_URL') || 'http://127.0.0.1:8002/api/v1').replace(/\/+$/, '');
+    let response: Response;
+    try {
+      response = await fetch(`${base}/documents/${documentId}/content`, {
+        headers: { Authorization: authorization },
+        signal: AbortSignal.timeout(60000),
+      });
+    } catch (error) {
+      throw new ServiceUnavailableException(`AI document connection failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if (!response.ok) {
+      const body = await response.text();
+      throw new HttpException(body.slice(0, 1000) || 'Unable to retrieve the document', response.status);
+    }
+    return {
+      content: Buffer.from(await response.arrayBuffer()),
+      contentType: response.headers.get('content-type') || 'application/octet-stream',
+      contentDisposition: response.headers.get('content-disposition') || 'attachment',
+    };
   }
 
   async reset(
