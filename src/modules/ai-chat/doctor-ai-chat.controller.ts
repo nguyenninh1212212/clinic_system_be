@@ -106,6 +106,32 @@ export class DoctorAiChatController {
     return ApiResponse.ok(await this.chatService.reviewOcrResult(actor.id, documentId, body, req.headers.authorization ?? '', actor));
   }
 
+  @Get('conversations')
+  async conversations(@Req() req: AuthenticatedRequest) {
+    const actor = this.doctor(req);
+    return ApiResponse.ok(await this.chatService.listConversations(actor.id, req.headers.authorization ?? '', actor));
+  }
+
+  @Get('conversations/:conversationId/messages')
+  async conversationMessages(
+    @Req() req: AuthenticatedRequest,
+    @Param('conversationId') conversationId: string,
+    @Query('limit') limit = '20',
+    @Query('before') before?: string,
+  ) {
+    const actor = this.doctor(req);
+    const pageSize = Math.min(100, Math.max(1, Number.parseInt(limit, 10) || 20));
+    return ApiResponse.ok(await this.chatService.listConversationMessages(
+      actor.id, conversationId, req.headers.authorization ?? '', actor, pageSize, before,
+    ));
+  }
+
+  @Delete('conversations/:conversationId')
+  async deleteConversation(@Req() req: AuthenticatedRequest, @Param('conversationId') conversationId: string) {
+    const actor = this.doctor(req);
+    return ApiResponse.ok(await this.chatService.deleteConversation(actor.id, conversationId, req.headers.authorization ?? '', actor));
+  }
+
   @Post()
   @HttpCode(200)
   @ApiOperation({ summary: 'Trợ lý tham khảo dành cho nhân viên phòng khám' })

@@ -316,6 +316,47 @@ export class AiChatService {
     };
   }
 
+  async listConversations(
+    accountId: string,
+    authorization: string,
+    principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string },
+  ) {
+    await this.syncUser(accountId, principal);
+    const response = await this.request('/conversations', 'GET', undefined, { Authorization: authorization }) as {
+      data?: Array<{ id: string; title: string | null; created_at: string }>;
+    } | null;
+    return response?.data ?? [];
+  }
+
+  async listConversationMessages(
+    accountId: string,
+    conversationId: string,
+    authorization: string,
+    principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string },
+    limit = 20,
+    before?: string,
+  ) {
+    await this.syncUser(accountId, principal);
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (before) params.set('before', before);
+    const response = await this.request(
+      `/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`,
+      'GET', undefined, { Authorization: authorization },
+    ) as { data?: { messages: unknown[]; nextCursor: string | null; hasMore: boolean } } | null;
+    return response?.data ?? { messages: [], nextCursor: null, hasMore: false };
+  }
+
+  async deleteConversation(
+    accountId: string,
+    conversationId: string,
+    authorization: string,
+    principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string },
+  ) {
+    await this.syncUser(accountId, principal);
+    await this.request(`/conversations/${encodeURIComponent(conversationId)}`, 'DELETE', undefined, { Authorization: authorization });
+    return { id: conversationId, deleted: true };
+  }
+
   async reset(
     accountId: string,
     conversationId: string,
