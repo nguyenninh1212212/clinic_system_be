@@ -3,6 +3,7 @@ import { Transform } from 'class-transformer';
 import {
   IsOptional,
   IsArray,
+  IsBoolean,
   IsString,
   IsUUID,
   MaxLength,
@@ -30,6 +31,11 @@ export class AiChatDto {
   @IsArray()
   @IsUUID('4', { each: true })
   document_ids?: string[];
+
+  @ApiPropertyOptional({ default: true, description: 'Generate a synthesized answer with the LLM.' })
+  @IsOptional()
+  @IsBoolean()
+  use_llm?: boolean;
 }
 
 export interface BookingRecommendation {
@@ -55,6 +61,7 @@ export interface AiChatResponse {
   symptoms: string[];
   finished: boolean;
   llm_used: boolean;
+  sources?: { document_id: string; filename: string; score?: number; verified?: boolean | null; source_status?: string }[];
   warning: string | null;
   triage?: {
     intent: 'medical_question' | 'hospital_info' | 'patient_record' | 'symptoms' | 'appointment' | 'other';

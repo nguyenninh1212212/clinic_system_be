@@ -45,12 +45,12 @@ export class AiChatService {
       'http://127.0.0.1:8000/api/v1'
     ).replace(/\/+$/, '');
     const configuredTimeout = Number(
-      this.config.get('AI_SERVICE_TIMEOUT_MS') ?? 60000,
+      this.config.get('AI_SERVICE_TIMEOUT_MS') ?? 300000,
     );
     const timeout =
       Number.isFinite(configuredTimeout) && configuredTimeout > 0
         ? configuredTimeout
-        : 60000;
+        : 300000;
     let response: Response;
     try {
       response = await fetch(`${base}${path}`, {
@@ -144,6 +144,7 @@ export class AiChatService {
       conversation_id: conversationId,
       available_specialties: availableSpecialties,
       use_rag: useRag,
+      use_llm: principal.accountType === 'PATIENT' ? true : (dto.use_llm ?? true),
       document_ids: documentIds,
       ...(authorizedContext ? { authorized_context: authorizedContext } : {}),
     }, { Authorization: authorization, ...(authorizedContext ? { 'X-Service-Token': this.config.get<string>('AI_SERVICE_SYNC_SECRET') || '' } : {}) })) as {
@@ -161,6 +162,10 @@ export class AiChatService {
           intent: 'medical_question' | 'hospital_info' | 'patient_record' | 'symptoms' | 'appointment' | 'other';
         };
       };
+      metadata?: {
+        llm_used?: boolean;
+        sources?: { document_id: string; filename: string; score: number; verified: boolean | null; source_status: string }[];
+      };
     } | null;
     const structuredTriage = envelope?.data?.triage;
     const result = envelope?.data?.answer !== undefined
@@ -170,7 +175,8 @@ export class AiChatService {
           message: envelope.data.answer,
           symptoms: structuredTriage?.symptoms ?? [],
           finished: false,
-          llm_used: true,
+          llm_used: envelope?.metadata?.llm_used ?? true,
+          sources: envelope?.metadata?.sources ?? [],
           warning: null,
           triage: structuredTriage,
           department_triage: structuredTriage
