@@ -36,6 +36,30 @@ export class AiChatDto {
   @IsOptional()
   @IsBoolean()
   use_llm?: boolean;
+
+  @ApiPropertyOptional({ default: true, description: 'Search clinic knowledge sources for relevant documents.' })
+  @IsOptional()
+  @IsBoolean()
+  use_rag?: boolean;
+
+  @ApiPropertyOptional({ default: false, description: 'Enable local model reasoning mode.' })
+  @IsOptional()
+  @IsBoolean()
+  thinking_mode?: boolean;
+}
+
+export class EmrDraftDto {
+  @ApiProperty({ maxLength: 12000 })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(12000)
+  notes: string;
+
+  @ApiPropertyOptional({ maxLength: 12000 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(12000)
+  medical_history?: string;
 }
 
 export interface BookingRecommendation {

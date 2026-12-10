@@ -11,10 +11,13 @@ import { AiChatPatientContextService } from './ai-chat-patient-context.service';
 import { UserPatientAccessModule } from '../user_patient_access/user-patient-access.module';
 import { Appointment } from '../appointments/entities/appointment.entity';
 import { Patient } from '../patients/entities/patient.entity';
+import { RabbitMQModule } from '../../core/rabbitmq/rabbitmq.module';
+import { WebSocketModule } from '../../gateway/websocket/websocket.module';
+import { AiChatAsyncService } from './ai-chat-async.service';
 
 @Module({
-  imports: [ConfigModule, UserPatientAccessModule, TypeOrmModule.forFeature([Doctor, Specialty, Appointment, Patient])],
+  imports: [ConfigModule, RabbitMQModule, WebSocketModule, UserPatientAccessModule, TypeOrmModule.forFeature([Doctor, Specialty, Appointment, Patient])],
   controllers: [AiChatController, DoctorAiChatController],
-  providers: [AiChatService, AiChatRecommendationsService, AiChatPatientContextService],
+  providers: [AiChatService, AiChatAsyncService, AiChatRecommendationsService, AiChatPatientContextService],
 })
 export class AiChatModule {}

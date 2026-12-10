@@ -9,8 +9,9 @@ import { ApiResponse } from '../../core/base/api-response';
 import { JwtGuard } from '../../core/guards/jwt.guard';
 import { AccountActor } from '../../core/identity/account-type';
 import { UserRole } from '../../core/enums/commom.enum';
-import { AiChatDto } from './ai-chat.dto';
+import { AiChatDto, EmrDraftDto } from './ai-chat.dto';
 import { AiChatService } from './ai-chat.service';
+import { AiChatAsyncService } from './ai-chat-async.service';
 
 type DoctorActor = AccountActor & { authVersion: number };
 type AuthenticatedRequest = Request & { user?: DoctorActor };
@@ -21,7 +22,7 @@ type AuthenticatedRequest = Request & { user?: DoctorActor };
 @UseGuards(JwtGuard)
 @UsePipes(new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }))
 export class DoctorAiChatController {
-  constructor(private readonly chatService: AiChatService) {}
+  constructor(private readonly chatService: AiChatService, private readonly asyncChat: AiChatAsyncService) {}
 
   private doctor(req: AuthenticatedRequest): DoctorActor {
     const allowedRoles = [UserRole.STAFF, UserRole.MANAGER, UserRole.ADMIN, UserRole.SUPER_ADMIN];
@@ -77,6 +78,12 @@ export class DoctorAiChatController {
     if (!file) throw new ForbiddenException('Thiếu tệp tải lên.');
     const actor = this.doctor(req);
     return ApiResponse.ok(await this.chatService.uploadDocument(actor.id, file, req.headers.authorization ?? '', actor, knowledgeBaseId));
+  }
+
+  @Delete('knowledge-bases/:knowledgeBaseId/documents/:documentId')
+  async deleteKnowledgeDocument(@Req() req: AuthenticatedRequest, @Param('knowledgeBaseId') knowledgeBaseId: string, @Param('documentId') documentId: string) {
+    const actor = this.doctor(req);
+    return ApiResponse.ok(await this.chatService.deleteKnowledgeDocument(actor.id, knowledgeBaseId, documentId, req.headers.authorization ?? '', actor));
   }
 
   @Get('documents/:documentId/content')
@@ -140,5 +147,48 @@ export class DoctorAiChatController {
     return ApiResponse.ok(await this.chatService.chat(
       doctor.id, dto, req.headers.authorization ?? '', doctor, false, true, dto.document_ids ?? [],
     ));
+  }
+
+  @Post('async')
+  @HttpCode(202)
+  async submitAsyncChat(@Req() req: AuthenticatedRequest, @Body() dto: AiChatDto) {
+    const actor = this.doctor(req);
+    return ApiResponse.ok(await this.asyncChat.submit(
+      actor.id, dto, req.headers.authorization ?? '', actor, false, true, dto.document_ids ?? [],
+    ));
+  }
+
+  @Get('jobs/:jobId')
+  async getAsyncChatStatus(@Req() req: AuthenticatedRequest, @Param('jobId') jobId: string) {
+    return ApiResponse.ok(await this.asyncChat.getStatus(this.doctor(req).id, jobId));
+  }
+
+  @Post('emr/draft')
+  @ApiOperation({ summary: 'Tạo bản nháp bệnh án điện tử từ ghi chú khám' })
+  async draftEmr(@Req() req: AuthenticatedRequest, @Body() dto: EmrDraftDto) {
+    this.doctor(req);
+    return ApiResponse.ok(await this.chatService.draftEmr(dto, req.headers.authorization ?? ''));
+  }
+
+  @Post('audio/transcribe')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 * 1024 * 1024 } }))
+  async transcribeAudio(@Req() req: AuthenticatedRequest, @UploadedFile() file?: Express.Multer.File) {
+    this.doctor(req);
+    if (!file) throw new ForbiddenException('Thiếu tệp âm thanh.');
+    return ApiResponse.ok(await this.chatService.processAudio(file, 'transcribe', req.headers.authorization ?? ''));
+  }
+
+  @Post('audio/translate')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 * 1024 * 1024 } }))
+  async translateAudio(
+    @Req() req: AuthenticatedRequest,
+    @UploadedFile() file?: Express.Multer.File,
+    @Body('target_language') targetLanguage = 'en',
+    @Body('source_language') sourceLanguage = 'vi',
+  ) {
+    this.doctor(req);
+    if (!file) throw new ForbiddenException('Thiếu tệp âm thanh.');
+    if (!['vi', 'en'].includes(targetLanguage) || !['vi', 'en'].includes(sourceLanguage) || targetLanguage === sourceLanguage) throw new ForbiddenException('Hãy chọn cặp ngôn ngữ Việt–Anh hợp lệ.');
+    return ApiResponse.ok(await this.chatService.processAudio(file, 'translate', req.headers.authorization ?? '', targetLanguage, sourceLanguage));
   }
 }

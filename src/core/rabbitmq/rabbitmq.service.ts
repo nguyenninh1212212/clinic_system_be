@@ -33,7 +33,7 @@ interface NestJsRmqResponse {
 export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RabbitMQService.name);
   private connection: amqplib.ChannelModel | null = null;
-  private channel: amqplib.Channel | null = null;
+  private channel: amqplib.ConfirmChannel | null = null;
   private isConnected = false;
   private readonly pendingRpc = new Map<
     string,
@@ -56,7 +56,7 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
     const url = getRabbitMQUrl();
     try {
       this.connection = await amqplib.connect(url);
-      this.channel = await this.connection.createChannel();
+      this.channel = await this.connection.createConfirmChannel();
 
       this.connection.on('error', (err) => {
         this.logger.error(`RabbitMQ connection error: ${err.message}`);
@@ -199,6 +199,30 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
         `Error emitting to [${routingKey}]: ${(error as { message: string }).message}`,
       );
     }
+  }
+
+  async publishQueue(queue: string, data: unknown): Promise<void> {
+    if (!this.isConnected || !this.channel) throw new Error('RabbitMQ is not connected');
+    const content = Buffer.from(JSON.stringify(data));
+    this.channel.sendToQueue(queue, content, { persistent: true, contentType: 'application/json' });
+    await this.channel.waitForConfirms();
+  }
+
+  async consumeQueue(queue: string, handler: (data: unknown) => Promise<void>): Promise<void> {
+    if (!this.isConnected || !this.channel) throw new Error('RabbitMQ is not connected');
+    await this.channel.assertQueue(queue, { durable: true });
+    await this.channel.prefetch(1);
+    await this.channel.consume(queue, async (message) => {
+      if (!message || !this.channel) return;
+      try {
+        const data: unknown = JSON.parse(message.content.toString());
+        await handler(data);
+        this.channel.ack(message);
+      } catch (error) {
+        this.logger.error(`Queue consumer failed for ${queue}`, error);
+        this.channel.nack(message, false, !message.fields.redelivered);
+      }
+    }, { noAck: false });
   }
 
   async send<T = unknown>(
