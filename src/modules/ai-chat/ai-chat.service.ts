@@ -41,6 +41,7 @@ export class AiChatService {
     method: 'GET' | 'POST' | 'PUT' | 'DELETE',
     body?: unknown,
     extraHeaders: Record<string, string> = {},
+    signal?: AbortSignal,
   ): Promise<unknown> {
     const base = (
       this.config.get<string>('AI_SERVICE_URL') ||
@@ -59,9 +60,10 @@ export class AiChatService {
         method,
         headers: { 'Content-Type': 'application/json', ...extraHeaders },
         body: body === undefined || method === 'GET' ? undefined : JSON.stringify(body),
-        signal: AbortSignal.timeout(timeout),
+        signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout),
       });
     } catch (error) {
+      if (signal?.aborted) throw error;
       if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
         throw new GatewayTimeoutException(`AI service request timed out: ${error.message}`);
       }
@@ -107,7 +109,7 @@ export class AiChatService {
     }
   }
 
-  private async syncUser(
+  async syncUser(
     accountId: string,
     principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string },
   ): Promise<void> {
@@ -134,12 +136,13 @@ export class AiChatService {
     allowBookingRecommendation = true,
     useRag = true,
     documentIds: string[] = [],
+    signal?: AbortSignal,
   ): Promise<AiChatResponse> {
     await this.syncUser(accountId, principal);
     const conversationId = dto.conversation_id ?? randomUUID();
-    const authorizedContext = principal.accountType === 'PATIENT'
-      ? await this.patientContext?.getAuthorizedContext(accountId, dto.message)
-      : undefined;
+    const authorizedContext = await this.patientContext?.getAuthorizedContext(
+      accountId, dto.message, principal.accountType === 'PATIENT',
+    );
     const availableSpecialties = await this.recommendations.listNames();
     const envelope = (await this.request('/chat', 'POST', {
       message: dto.message,
@@ -150,7 +153,7 @@ export class AiChatService {
       thinking_mode: dto.thinking_mode ?? false,
       document_ids: documentIds,
       ...(authorizedContext ? { authorized_context: authorizedContext } : {}),
-    }, { Authorization: authorization, ...(authorizedContext ? { 'X-Service-Token': this.config.get<string>('AI_SERVICE_SYNC_SECRET') || '' } : {}) })) as {
+    }, { Authorization: authorization, ...(authorizedContext ? { 'X-Service-Token': this.config.get<string>('AI_SERVICE_SYNC_SECRET') || '' } : {}) }, signal)) as {
       data?: {
         answer?: string;
         conversation_id?: string;
@@ -242,13 +245,13 @@ export class AiChatService {
     };
   }
 
-  async draftEmr(dto: { notes: string; medical_history?: string }, authorization: string) {
-    return this.request('/emr/draft', 'POST', dto, { Authorization: authorization }) as Promise<{
+  async draftEmr(dto: { notes: string; medical_history?: string }, authorization: string, signal?: AbortSignal) {
+    return this.request('/emr/draft', 'POST', dto, { Authorization: authorization }, signal) as Promise<{
       draft: Record<string, string | string[]>; model: string; review_required: true; saved: false;
     }>;
   }
 
-  async processAudio(file: Express.Multer.File, mode: 'transcribe' | 'translate', authorization: string, targetLanguage = 'en', sourceLanguage = 'vi') {
+  async processAudio(file: Express.Multer.File, mode: 'transcribe' | 'translate', authorization: string, targetLanguage = 'en', sourceLanguage = 'vi', signal?: AbortSignal) {
     const base = (this.config.get<string>('AI_SERVICE_URL') || 'http://127.0.0.1:8002/api/v1').replace(/\/+$/, '');
     const form = new FormData();
     form.append('file', new Blob([new Uint8Array(file.buffer)], { type: file.mimetype }), file.originalname || 'recording.wav');
@@ -256,8 +259,9 @@ export class AiChatService {
     if (mode === 'translate') form.append('source_language', sourceLanguage);
     let response: Response;
     try {
-      response = await fetch(`${base}/audio/${mode}`, { method: 'POST', headers: { Authorization: authorization }, body: form, signal: AbortSignal.timeout(300000) });
+      response = await fetch(`${base}/audio/${mode}`, { method: 'POST', headers: { Authorization: authorization }, body: form, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(300000)]) : AbortSignal.timeout(300000) });
     } catch (error) {
+      if (signal?.aborted) throw error;
       throw new ServiceUnavailableException(`AI audio service connection failed: ${error instanceof Error ? error.message : String(error)}`);
     }
     const payload = await response.json().catch(() => ({})) as { data?: unknown; error?: { message?: string }; detail?: string };

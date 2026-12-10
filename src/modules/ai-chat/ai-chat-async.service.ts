@@ -11,11 +11,12 @@ import { AiChatService } from './ai-chat.service';
 const JOB_TTL_SECONDS = 900;
 type AiPrincipal = { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string };
 type JobPayload = { jobId: string; accountId: string; authorization: string; principal: AiPrincipal; dto: AiChatDto; allowBookingRecommendation: boolean; useRag: boolean; documentIds: string[] };
-type JobState = { jobId: string; accountId: string; status: 'queued' | 'processing' | 'completed' | 'failed'; createdAt: string; error?: string };
+type JobState = { jobId: string; accountId: string; status: 'queued' | 'processing' | 'completed' | 'failed' | 'cancelled'; createdAt: string; error?: string };
 
 @Injectable()
 export class AiChatAsyncService implements OnModuleInit {
   private readonly logger = new Logger(AiChatAsyncService.name);
+  private readonly activeControllers = new Map<string, AbortController>();
 
   constructor(
     private readonly rabbit: RabbitMQService,
@@ -57,16 +58,44 @@ export class AiChatAsyncService implements OnModuleInit {
     return { job_id: state.jobId, status: state.status, result, error: state.error };
   }
 
+  async cancel(accountId: string, jobId: string) {
+    const serialized = await this.redis.getStrict(this.stateKey(jobId));
+    if (!serialized) throw new NotFoundException('AI chat job was not found or has expired');
+    const state = JSON.parse(serialized) as JobState;
+    if (state.accountId !== accountId) throw new NotFoundException('AI chat job was not found');
+    if (state.status === 'queued' || state.status === 'processing') {
+      const cancelled: JobState = { ...state, status: 'cancelled', error: 'Yêu cầu đã được dừng.' };
+      await this.redis.setStrict(this.stateKey(jobId), JSON.stringify(cancelled), JOB_TTL_SECONDS);
+      this.activeControllers.get(jobId)?.abort();
+      await this.redis.del(this.payloadKey(jobId));
+      return { job_id: jobId, status: 'cancelled' as const };
+    }
+    return { job_id: jobId, status: state.status };
+  }
+
   private async processMessage(data: unknown) {
     const jobId = (data as { jobId?: unknown })?.jobId;
     if (typeof jobId !== 'string') throw new Error('Malformed AI chat queue message');
     const serialized = await this.redis.getStrict(this.payloadKey(jobId));
     if (!serialized) return;
     const payload = JSON.parse(serialized) as JobPayload;
+    const controller = new AbortController();
+    this.activeControllers.set(jobId, controller);
     await this.updateState(payload, 'processing');
+    let checkingCancellation = false;
+    const cancellationMonitor = setInterval(() => {
+      if (checkingCancellation) return;
+      checkingCancellation = true;
+      void this.redis.getStrict(this.stateKey(jobId)).then((raw) => {
+        if (raw && (JSON.parse(raw) as JobState).status === 'cancelled') controller.abort();
+      }).catch(() => undefined).finally(() => { checkingCancellation = false; });
+    }, 1000);
+    cancellationMonitor.unref();
     try {
       const result = await this.chat.chat(payload.accountId, payload.dto, payload.authorization, payload.principal,
-        payload.allowBookingRecommendation, payload.useRag, payload.documentIds);
+        payload.allowBookingRecommendation, payload.useRag, payload.documentIds, controller.signal);
+      const current = await this.redis.getStrict(this.stateKey(jobId));
+      if (controller.signal.aborted || (current && (JSON.parse(current) as JobState).status === 'cancelled')) return;
       await this.redis.setStrict(this.resultKey(jobId), JSON.stringify(result), JOB_TTL_SECONDS);
       await this.updateState(payload, 'completed');
       await this.sockets.emitToAccount(payload.principal.accountType as AccountType, payload.accountId, 'ai-chat:job', {
@@ -79,11 +108,17 @@ export class AiChatAsyncService implements OnModuleInit {
         job_id: jobId, status: state.status, error: state.error,
       });
     } finally {
+      clearInterval(cancellationMonitor);
+      this.activeControllers.delete(jobId);
       await this.redis.del(this.payloadKey(jobId));
     }
   }
 
   private async updateState(payload: JobPayload, status: JobState['status'], error?: string) {
+    const current = await this.redis.getStrict(this.stateKey(payload.jobId));
+    if (status !== 'cancelled' && current && (JSON.parse(current) as JobState).status === 'cancelled') {
+      return JSON.parse(current) as JobState;
+    }
     const state: JobState = { jobId: payload.jobId, accountId: payload.accountId, status, createdAt: new Date().toISOString(), ...(error ? { error } : {}) };
     await this.redis.setStrict(this.stateKey(payload.jobId), JSON.stringify(state), JOB_TTL_SECONDS);
     return state;

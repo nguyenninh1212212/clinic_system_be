@@ -13,20 +13,29 @@ const HISTORY_QUESTION = /(lịch sử|toàn bộ|đã từng|những lần|các
 const MEDICINE_QUESTION = /(đơn thuốc|thuốc|đã kê)/iu;
 const LAB_QUESTION = /(xét nghiệm|kết quả máu|kết quả nước tiểu)/iu;
 const AVAILABILITY_QUESTION = /(lịch.{0,70}(trống|còn|khả dụng|hôm nay|ngày mai|ngày\s+\d|có không)|còn (khung )?giờ|khung giờ trống|giờ khám nào|đặt lịch|(?:bác sĩ|bs\.?)\s+.{0,50}lịch)/iu;
+const SHIFT_SCHEDULE_QUESTION = /(ca lam|ca truc|lich lam viec|lich truc|thoi gian lam viec|gio lam viec|gio kham|lich kham|lich cua (?:bac si|bs)|lich (?:bac si|bs)\b|(?:bac si|bs)\b.{0,60}\b(?:lam|truc|kham|lich)\b|\b(?:ai|bac si nao)\b.{0,50}\b(?:truc|lam|kham)\b|\b(?:truc|lam viec)\b.{0,50}\b(?:ngay nao|khi nao|may gio|luc nao)\b)/u;
 const CLINIC_INFO_QUESTION = /(bệnh viện|phòng khám|dịch vụ|giờ làm việc|giờ mở cửa|mở cửa|đóng cửa|bao nhiêu bác sĩ|số lượng bác sĩ|danh sách bác sĩ|các bác sĩ|bác sĩ nào|bác sĩ của|đội ngũ bác sĩ|\bbs\.?\b|chuyên khoa|chi phí|giá khám|địa chỉ|hotline)/iu;
+
+function normalizeVietnamese(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('vi').replace(/đ/g, 'd').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function isShiftScheduleQuestion(question: string): boolean {
+  return SHIFT_SCHEDULE_QUESTION.test(normalizeVietnamese(question));
+}
 
 @Injectable()
 export class AiChatPatientContextService {
   constructor(private readonly db: DataSource, private readonly access: UserPatientAccessService) {}
 
-  async getAuthorizedContext(accountId: string, question: string): Promise<string | undefined> {
+  async getAuthorizedContext(accountId: string, question: string, includePatientRecords = true): Promise<string | undefined> {
     const clinicInfoContext = CLINIC_INFO_QUESTION.test(question)
       ? await this.getClinicInfoContext()
       : undefined;
-    const availabilityContext = AVAILABILITY_QUESTION.test(question)
+    const availabilityContext = (AVAILABILITY_QUESTION.test(question) || isShiftScheduleQuestion(question))
       ? await this.getAvailabilityContext(question)
       : undefined;
-    if (!RECORD_QUESTION.test(question)) return [clinicInfoContext, availabilityContext].filter(Boolean).join('\n\n') || undefined;
+    if (!includePatientRecords || !RECORD_QUESTION.test(question)) return [clinicInfoContext, availabilityContext].filter(Boolean).join('\n\n') || undefined;
     const allowedIds = await this.access.profileIds(accountId);
     if (!allowedIds.length) return 'Không tìm thấy hồ sơ bệnh nhân đã được xác minh và liên kết với tài khoản này.';
 
@@ -130,7 +139,7 @@ export class AiChatPatientContextService {
       return `${value.getUTCFullYear()}-${String(value.getUTCMonth() + 1).padStart(2, '0')}-${String(value.getUTCDate()).padStart(2, '0')}`;
     };
     const today = dateKey(new Date());
-    const normalizedQuestion = question.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('vi');
+    const normalizedQuestion = normalizeVietnamese(question);
     const explicitDate = question.match(/\b(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}))?\b/);
     const isoDate = question.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
     let requestedDate = normalizedQuestion.includes('hom nay') ? today
@@ -157,16 +166,26 @@ export class AiChatPatientContextService {
       .where('doctor.isActive = :active AND user.isActive = :active', { active: true })
       .orderBy('user.fullName', 'ASC')
       .getMany();
-    const normalizeName = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('vi').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
-    const doctorRequested = /\b(bác sĩ|bs\.?)/iu.test(question);
+    const normalizeName = normalizeVietnamese;
+    const specialties = await this.db.getRepository(Specialty).find({
+      where: { isActive: true }, select: { id: true, name: true },
+    });
+    const requestedSpecialty = specialties
+      .filter((specialty) => normalizedQuestion.includes(normalizeName(specialty.name)))
+      .sort((left, right) => normalizeName(right.name).length - normalizeName(left.name).length)[0];
+    const groupDoctorQuestion = /\b(cac|nhung|toan bo|moi)\s+(?:bac si|bs)\b/u.test(normalizedQuestion)
+      || /\b(?:bac si|bs)\s+(?:thuoc|trong)\s+(?:khoa|chuyen khoa)\b/u.test(normalizedQuestion)
+      || /\bbac si nao\b/u.test(normalizedQuestion)
+      || /\bai\b.{0,30}\b(?:truc|lam|kham)\b/u.test(normalizedQuestion);
+    const doctorRequested = /\b(bac si|bs\.?)\b/u.test(normalizedQuestion);
     let requestedDoctor = doctors.find((doctor) => normalizedQuestion.includes(normalizeName(doctor.user.fullName)));
-    if (doctorRequested && !requestedDoctor) {
+    if (doctorRequested && !requestedDoctor && !requestedSpecialty && !groupDoctorQuestion) {
       const mention = question.match(/(?:bác sĩ|bs\.?)\s+([^,?]+)/iu)?.[1]?.trim();
       const tokens = mention ? normalizeName(mention).split(' ').filter((token) => !['hom', 'nay', 'ngay', 'mai', 'co', 'khong', 'lich', 'kham'].includes(token)) : [];
       const partialMatch = tokens.length ? doctors.find((doctor) => tokens.every((token) => normalizeName(doctor.user.fullName).includes(token))) : undefined;
       if (partialMatch) requestedDoctor = partialMatch;
     }
-    if (doctorRequested && !requestedDoctor) {
+    if (doctorRequested && !requestedDoctor && !requestedSpecialty && !groupDoctorQuestion) {
       const mention = question.match(/(?:bác sĩ|bs\.?)\s+([^,?]+)/iu)?.[1]?.trim() ?? 'được hỏi';
       return makeAnswer(`Không tìm thấy bác sĩ “${mention}” trong danh sách đang hoạt động của phòng khám. Mình chưa thể tra cứu lịch của bác sĩ này.`);
     }
@@ -182,7 +201,19 @@ export class AiChatPatientContextService {
       .andWhere('doctor.isActive = :active', { active: true })
       .orderBy('shift.workDate', 'ASC').addOrderBy('shift.startTime', 'ASC');
     if (requestedDoctor) shiftQuery.andWhere('shift.doctorId = :doctorId', { doctorId: requestedDoctor.id });
+    if (requestedSpecialty) shiftQuery.andWhere('doctor.specialtyId = :specialtyId', { specialtyId: requestedSpecialty.id });
     const relevantShifts = await shiftQuery.getMany() as Array<{ doctorId: string; workDate: string; startTime: string; endTime: string; doctor: { user: { fullName: string }; specialty?: { name: string } } }>;
+    const doctorName = requestedDoctor ? ` của BS. ${requestedDoctor.user.fullName}`
+      : requestedSpecialty ? ` thuộc khoa ${requestedSpecialty.name}` : '';
+    if (isShiftScheduleQuestion(question)) {
+      const scheduledShifts = relevantShifts.slice(0, 30).map((shift) =>
+        `- ${shift.startTime.slice(0, 5)}–${shift.endTime.slice(0, 5)} ngày ${dayLabel(shift.workDate.slice(0, 10))} — BS. ${shift.doctor.user.fullName}${shift.doctor.specialty?.name ? ` (${shift.doctor.specialty.name})` : ''}`);
+      const period = specificDate ? `ngày ${dayLabel(requestedDate)}` : `14 ngày từ ${dayLabel(fromDate)}`;
+      const answer = scheduledShifts.length
+        ? `Các ca làm việc đã được phân công${doctorName} trong ${period}:\n${scheduledShifts.join('\n')}`
+        : `Không có ca làm việc nào được phân công${doctorName} trong ${period} theo dữ liệu hiện tại.`;
+      return makeAnswer(answer, 'Đây là ca làm được lưu trong hệ thống, không đồng nghĩa toàn bộ khung giờ đều còn trống để đặt hẹn.');
+    }
     const dayStart = new Date(`${fromDate}T00:00:00+07:00`);
     const dayEnd = new Date(`${toDate}T00:00:00+07:00`);
     const appointments = await this.db.getRepository(Appointment).createQueryBuilder('appointment')
@@ -210,7 +241,6 @@ export class AiChatPatientContextService {
       if (slots.length >= 20) break;
     }
     const period = specificDate ? `ngày ${dayLabel(requestedDate)}` : `14 ngày từ ${dayLabel(fromDate)}`;
-    const doctorName = requestedDoctor ? ` của BS. ${requestedDoctor.user.fullName}` : '';
     if (requestedDoctor && relevantShifts.length === 0) {
       return makeAnswer(`Không có ca trực được phân công cho BS. ${requestedDoctor.user.fullName} vào ${period}, nên hiện chưa thể xác nhận khung giờ khám trống của bác sĩ này.`, 'Dữ liệu được tra từ ca trực bác sĩ trong hệ thống.');
     }

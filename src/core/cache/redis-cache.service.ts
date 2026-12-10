@@ -21,6 +21,9 @@ export class RedisService implements OnModuleDestroy {
   async setStrict(key: string, value: string, ttl: number): Promise<void> {
     await this.client.set(key, value, { EX: ttl });
   }
+  async setIfAbsentStrict(key: string, value: string, ttl: number): Promise<boolean> {
+    return (await this.client.set(key, value, { EX: ttl, NX: true })) === 'OK';
+  }
   async delStrict(key: string): Promise<void> {
     await this.client.del(key);
   }

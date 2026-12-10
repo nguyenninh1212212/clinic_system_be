@@ -9,6 +9,7 @@ import { Appointment } from './entities/appointment.entity';
 import { ExaminationsModule } from '../examinations/examinations.module';
 import { DoctorShift } from '../doctors/entities/doctor-shift.entity';
 import { AppointmentsModule as AppointmentsModuleGateway } from 'src/gateway/appointments/appointments.module';
+import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { AppointmentsModule as AppointmentsModuleGateway } from 'src/gateway/app
     TypeOrmModule.forFeature([Appointment, DoctorShift]),
     ExaminationsModule,
     AppointmentsModuleGateway,
+    NotificationsModule,
   ],
   controllers: [AppointmentsController, AppointmentsConsumer],
   providers: [AppointmentsService, JwtService],

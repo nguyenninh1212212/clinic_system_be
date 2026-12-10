@@ -2,7 +2,10 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import dayjs from 'dayjs';
@@ -29,6 +32,8 @@ import { UserPatientAccessService } from '../user_patient_access/user-patient-ac
 import { AccountActor, AccountType } from 'src/core/identity/account-type';
 import { SessionService } from 'src/core/identity/session.service';
 import { PatientAccessLevel } from 'src/core/enums/commom.enum';
+import { RedisService } from 'src/core/cache/redis-cache.service';
+import { NotificationProducerService } from '../notifications/notification.producer';
 
 const VALID_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   [AppointmentStatus.PENDING]: [
@@ -52,7 +57,11 @@ const VALID_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
 };
 
 @Injectable()
-export class AppointmentsService {
+export class AppointmentsService implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(AppointmentsService.name);
+  private engagementTimer?: NodeJS.Timeout;
+  private engagementRunning = false;
+
   constructor(
     @InjectRepository(Appointment)
     private readonly appointmentRepo: Repository<Appointment>,
@@ -63,7 +72,112 @@ export class AppointmentsService {
     private readonly rabbitMQService: RabbitMQService,
     private readonly access: UserPatientAccessService,
     private readonly sessions: SessionService,
+    private readonly redis: RedisService,
+    private readonly notificationProducer: NotificationProducerService,
   ) {}
+
+  onModuleInit() {
+    this.engagementTimer = setInterval(() => void this.processPatientEngagement(), 60_000);
+    this.engagementTimer.unref();
+    void this.processPatientEngagement();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.engagementTimer);
+  }
+
+  private async processPatientEngagement() {
+    if (this.engagementRunning || !this.rabbitMQService.connected) return;
+    this.engagementRunning = true;
+    try {
+      const now = new Date();
+      const reminderHorizon = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+      const upcoming = await this.appointmentRepo.find({
+        where: {
+          status: In([AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED, AppointmentStatus.WAITING_TRIAGE, AppointmentStatus.TRIAGED]),
+          appointmentDate: Between(now, reminderHorizon),
+        },
+        relations: { patient: true, doctor: { user: true } },
+        order: { appointmentDate: 'ASC' },
+        take: 500,
+      });
+      for (const appointment of upcoming) {
+        const accountId = appointment.patient?.patientAccountId;
+        if (!accountId) continue;
+        const doctorName = appointment.doctor?.user?.fullName || 'bác sĩ';
+        const date = new Intl.DateTimeFormat('vi-VN', {
+          dateStyle: 'full', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh',
+        }).format(appointment.appointmentDate);
+        await this.sendPatientNotificationOnce(
+          `appointment:reminder:24h:${appointment.id}`,
+          accountId,
+          'Nhắc lịch khám',
+          `Bạn có lịch khám với ${doctorName} lúc ${date}. Hãy chuẩn bị giấy tờ và danh sách thuốc đang dùng. Nếu có chỉ định xét nghiệm máu, làm theo hướng dẫn nhịn ăn của phòng khám; không tự nhịn ăn khi chưa được dặn.`,
+          `/appointments`,
+        );
+      }
+
+      const completed = await this.appointmentRepo.find({
+        where: {
+          status: AppointmentStatus.COMPLETED,
+          updatedAt: Between(new Date(now.getTime() - 30 * 86400000), new Date(now.getTime() - 24 * 60 * 60 * 1000)),
+        },
+        relations: { patient: true, examination: true },
+        order: { updatedAt: 'DESC' },
+        take: 500,
+      });
+      for (const appointment of completed) {
+        const accountId = appointment.patient?.patientAccountId;
+        if (!accountId) continue;
+        await this.sendPatientNotificationOnce(
+          `appointment:follow-up:24h:${appointment.id}`,
+          accountId,
+          'Theo dõi sau khám',
+          'Sau buổi khám, tình trạng của bạn thế nào? Hãy dùng mục Trợ lý AI để ghi lại diễn biến hoặc liên hệ phòng khám nếu cần. Nếu được kê thuốc, dùng đúng liều và giờ ghi trong đơn; không tự ý thay đổi thuốc.',
+          `/appointments`,
+        );
+      }
+
+      const followUpStart = dayjs(now).startOf('day').toDate();
+      const followUpDue = dayjs(now).add(1, 'day').endOf('day').toDate();
+      const appointmentsWithFollowUp = await this.appointmentRepo.find({
+        where: {
+          status: AppointmentStatus.COMPLETED,
+          examination: { followUpDate: Between(now, followUpDue) },
+        },
+        relations: { patient: true, examination: true },
+        take: 250,
+      });
+      for (const appointment of appointmentsWithFollowUp) {
+        const accountId = appointment.patient?.patientAccountId;
+        if (!accountId || !appointment.examination?.followUpDate) continue;
+        await this.sendPatientNotificationOnce(
+          `appointment:follow-up-date:${appointment.id}:${String(appointment.examination.followUpDate).slice(0, 10)}`,
+          accountId,
+          'Nhắc lịch tái khám',
+          `Bạn có lịch tái khám vào ${dayjs(appointment.examination.followUpDate).format('DD/MM/YYYY')}. Vui lòng xem chi tiết và đặt lịch trong ứng dụng hoặc liên hệ phòng khám.`,
+          `/appointments`,
+        );
+      }
+    } catch (error) {
+      this.logger.error('Không xử lý được nhắc lịch/chăm sóc sau khám', error instanceof Error ? error.stack : String(error));
+    } finally {
+      this.engagementRunning = false;
+    }
+  }
+
+  private async sendPatientNotificationOnce(key: string, accountId: string, title: string, message: string, link: string) {
+    const claimed = await this.redis.setIfAbsentStrict(key, 'sent', 90 * 86400);
+    if (!claimed) return;
+    this.notificationProducer.sendNotificationToUser({
+      accountId,
+      accountType: AccountType.PATIENT,
+      title,
+      message,
+      type: 'APPOINTMENT_FOLLOW_UP',
+      link,
+    });
+  }
 
   async findAll(query: AppointmentQueryDto) {
     const {

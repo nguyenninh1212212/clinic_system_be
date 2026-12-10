@@ -60,6 +60,36 @@ export class AiChatController {
     return ApiResponse.ok(await this.chatService.chat(this.owner(req), dto, req.headers.authorization ?? '', req.user as typeof req.user & { authVersion: number }, true, true, dto.document_ids ?? []));
   }
 
+  @Post('voice')
+  @HttpCode(200)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 * 1024 * 1024 } }))
+  @ApiOperation({ summary: 'Nhận lời nói của bệnh nhân, phân luồng và gợi ý đặt lịch' })
+  async voice(
+    @Req() req: Request,
+    @UploadedFile() file?: Express.Multer.File,
+    @Body('conversation_id') conversationId?: string,
+  ) {
+    const accountId = this.owner(req);
+    if (!file) throw new ForbiddenException('Thiếu tệp ghi âm.');
+    const actor = req.user as typeof req.user & { authVersion: number };
+    await this.chatService.syncUser(accountId, actor);
+    const transcription = await this.chatService.processAudio(file, 'transcribe', req.headers.authorization ?? '') as {
+      data?: { text?: string };
+    };
+    const recognizedText = transcription.data?.text?.trim();
+    if (!recognizedText) throw new ForbiddenException('Không nhận diện được nội dung lời nói.');
+    const response = await this.chatService.chat(
+      accountId,
+      { message: recognizedText, conversation_id: conversationId },
+      req.headers.authorization ?? '',
+      actor,
+      true,
+      true,
+      [],
+    );
+    return ApiResponse.ok({ ...response, recognized_text: recognizedText });
+  }
+
   @Delete(':conversationId')
   @ApiOperation({ summary: 'Xóa phiên trò chuyện với trợ lý' })
   async reset(

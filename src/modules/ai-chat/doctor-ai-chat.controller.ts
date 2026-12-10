@@ -32,6 +32,13 @@ export class DoctorAiChatController {
     return req.user;
   }
 
+  private clientSignal(response: Response) {
+    const controller = new AbortController();
+    const onClose = () => { if (!response.writableEnded) controller.abort(); };
+    response.once('close', onClose);
+    return { signal: controller.signal, dispose: () => response.off('close', onClose) };
+  }
+
   @Post('upload')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 15 * 1024 * 1024 } }))
   async upload(@Req() req: AuthenticatedRequest, @UploadedFile() file?: Express.Multer.File) {
@@ -163,25 +170,35 @@ export class DoctorAiChatController {
     return ApiResponse.ok(await this.asyncChat.getStatus(this.doctor(req).id, jobId));
   }
 
+  @Post('jobs/:jobId/cancel')
+  async cancelAsyncChat(@Req() req: AuthenticatedRequest, @Param('jobId') jobId: string) {
+    return ApiResponse.ok(await this.asyncChat.cancel(this.doctor(req).id, jobId));
+  }
+
   @Post('emr/draft')
   @ApiOperation({ summary: 'Tạo bản nháp bệnh án điện tử từ ghi chú khám' })
-  async draftEmr(@Req() req: AuthenticatedRequest, @Body() dto: EmrDraftDto) {
+  async draftEmr(@Req() req: AuthenticatedRequest, @Res({ passthrough: true }) response: Response, @Body() dto: EmrDraftDto) {
     this.doctor(req);
-    return ApiResponse.ok(await this.chatService.draftEmr(dto, req.headers.authorization ?? ''));
+    const client = this.clientSignal(response);
+    try { return ApiResponse.ok(await this.chatService.draftEmr(dto, req.headers.authorization ?? '', client.signal)); }
+    finally { client.dispose(); }
   }
 
   @Post('audio/transcribe')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 * 1024 * 1024 } }))
-  async transcribeAudio(@Req() req: AuthenticatedRequest, @UploadedFile() file?: Express.Multer.File) {
+  async transcribeAudio(@Req() req: AuthenticatedRequest, @Res({ passthrough: true }) response: Response, @UploadedFile() file?: Express.Multer.File) {
     this.doctor(req);
     if (!file) throw new ForbiddenException('Thiếu tệp âm thanh.');
-    return ApiResponse.ok(await this.chatService.processAudio(file, 'transcribe', req.headers.authorization ?? ''));
+    const client = this.clientSignal(response);
+    try { return ApiResponse.ok(await this.chatService.processAudio(file, 'transcribe', req.headers.authorization ?? '', 'en', 'vi', client.signal)); }
+    finally { client.dispose(); }
   }
 
   @Post('audio/translate')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 * 1024 * 1024 } }))
   async translateAudio(
     @Req() req: AuthenticatedRequest,
+    @Res({ passthrough: true }) response: Response,
     @UploadedFile() file?: Express.Multer.File,
     @Body('target_language') targetLanguage = 'en',
     @Body('source_language') sourceLanguage = 'vi',
@@ -189,6 +206,8 @@ export class DoctorAiChatController {
     this.doctor(req);
     if (!file) throw new ForbiddenException('Thiếu tệp âm thanh.');
     if (!['vi', 'en'].includes(targetLanguage) || !['vi', 'en'].includes(sourceLanguage) || targetLanguage === sourceLanguage) throw new ForbiddenException('Hãy chọn cặp ngôn ngữ Việt–Anh hợp lệ.');
-    return ApiResponse.ok(await this.chatService.processAudio(file, 'translate', req.headers.authorization ?? '', targetLanguage, sourceLanguage));
+    const client = this.clientSignal(response);
+    try { return ApiResponse.ok(await this.chatService.processAudio(file, 'translate', req.headers.authorization ?? '', targetLanguage, sourceLanguage, client.signal)); }
+    finally { client.dispose(); }
   }
 }
