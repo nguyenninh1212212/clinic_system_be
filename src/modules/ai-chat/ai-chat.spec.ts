@@ -22,23 +22,21 @@ import { AccountType } from '../../core/identity/account-type';
 describe('Patient AI chat API', () => {
   let app: INestApplication;
   let upstream: jest.Mock<ReturnType<typeof fetch>, Parameters<typeof fetch>>;
+  let chatResponses: Array<() => Promise<Response>>;
   const suggest = jest.fn();
   const originalFetch = global.fetch;
   const conversationId = 'b47d81d1-a270-4c7f-bc4c-b1c3c505b29b';
   const aiReply = {
-    conversation_id: 'private-ai-session',
-    status: 'completed',
-    message: 'Đã ghi nhận triệu chứng.',
-    symptoms: ['headache'],
-    finished: true,
-    llm_used: false,
-    warning: null,
-    department_triage: {
-      suggested_department: 'Thần kinh',
-      score: 0.7,
-      departments: [],
-      status: 'suggested',
+    data: {
+      conversation_id: 'private-ai-session',
+      answer: 'Đã ghi nhận triệu chứng.',
+      triage: {
+        urgency: 'routine', symptoms: ['headache'], reason: 'Reported symptom',
+        recommended_action: 'Schedule a clinic visit', suggested_department: 'Thần kinh',
+        triage_source: 'rule', intent: 'symptoms',
+      },
     },
+    metadata: { llm_used: false },
   };
 
   beforeAll(async () => {
@@ -46,8 +44,8 @@ describe('Patient AI chat API', () => {
       controllers: [AiChatController],
       providers: [
         AiChatService,
-        { provide: AiChatRecommendationsService, useValue: { suggest } },
-        { provide: ConfigService, useValue: { get: () => undefined } },
+        { provide: AiChatRecommendationsService, useValue: { suggest, listNames: async () => ['Thần kinh'] } },
+        { provide: ConfigService, useValue: { get: (key: string) => key === 'AI_SERVICE_SYNC_SECRET' ? 'test-secret' : key === 'AI_SERVICE_URL' ? 'http://127.0.0.1:8002/api/v1' : undefined } },
       ],
     })
       .overrideGuard(PatientJwtGuard)
@@ -74,6 +72,7 @@ describe('Patient AI chat API', () => {
     await app.listen(0, '127.0.0.1');
   });
   beforeEach(() => {
+    chatResponses = [];
     suggest.mockReset().mockResolvedValue({
       status: 'suggested',
       specialty: { id: 1, name: 'Thần kinh', iconUrl: null },
@@ -82,7 +81,9 @@ describe('Patient AI chat API', () => {
     });
     upstream = jest
       .fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>()
-      .mockImplementation(() => Promise.resolve(Response.json(aiReply)));
+      .mockImplementation((input) => String(input).includes('/internal/users/')
+        ? Promise.resolve(Response.json({ success: true }))
+        : (chatResponses.shift()?.() ?? Promise.resolve(Response.json(aiReply))));
     global.fetch = upstream;
   });
   afterAll(async () => {
@@ -126,7 +127,7 @@ describe('Patient AI chat API', () => {
     const first = await send('patient-a').expect(200);
     await send('patient-a').expect(200);
     await send('patient-b').expect(200);
-    const bodies = upstream.mock.calls.map(
+    const bodies = upstream.mock.calls.filter((call) => String(call[0]).endsWith('/chat')).map(
       (call) =>
         JSON.parse(call[1]?.body as string) as {
           message: string;
@@ -146,10 +147,10 @@ describe('Patient AI chat API', () => {
       .delete(`/api/v1/ai/chat/${conversationId}`)
       .set('x-test-user', 'patient-a')
       .expect(200);
-    expect(upstream.mock.calls[3][0]).toBe(
-      `http://127.0.0.1:8002/api/v1/chat/${bodies[0].conversation_id}`,
+    expect(upstream.mock.calls.find((call) => call[1]?.method === 'DELETE')?.[0]).toBe(
+      `http://127.0.0.1:8002/api/v1/conversations/${bodies[0].conversation_id}`,
     );
-    expect(upstream.mock.calls[3][1]?.method).toBe('DELETE');
+    expect(upstream.mock.calls.find((call) => call[1]?.method === 'DELETE')?.[1]?.method).toBe('DELETE');
   });
 
   it('generates a public ID for a new conversation', async () => {
@@ -177,18 +178,12 @@ describe('Patient AI chat API', () => {
     ).toBe('suggested');
     suggest.mockClear();
     for (const reply of [
-      { ...aiReply, status: 'asking_question', finished: false },
-      { ...aiReply, status: 'emergency', finished: true },
-      {
-        ...aiReply,
-        department_triage: {
-          ...aiReply.department_triage,
-          status: 'ambiguous',
-        },
-      },
-      { ...aiReply, department_triage: null },
+      { ...aiReply, data: { ...aiReply.data, triage: { ...aiReply.data.triage, intent: 'other' } } },
+      { ...aiReply, data: { ...aiReply.data, triage: { ...aiReply.data.triage, urgency: 'emergency' } } },
+      { ...aiReply, data: { ...aiReply.data, triage: { ...aiReply.data.triage, suggested_department: null } } },
+      { ...aiReply, data: { ...aiReply.data, triage: null } },
     ]) {
-      upstream.mockResolvedValueOnce(Response.json(reply));
+      chatResponses.push(() => Promise.resolve(Response.json(reply)));
       const result = await send().expect(200);
       expect(
         (result.body as { data: AiChatResponse }).data.booking_recommendation,
@@ -205,7 +200,7 @@ describe('Patient AI chat API', () => {
       .send({ message: 'đau đầu' })
       .expect(200);
     const body = result.body as { data: AiChatResponse };
-    expect(body.data.message).toBe(aiReply.message);
+    expect(body.data.message).toBe(aiReply.data.answer);
     expect(body.data.booking_recommendation?.status).toBe('unavailable');
     expect(body.data.booking_recommendation?.doctors).toEqual([]);
   });
@@ -216,18 +211,16 @@ describe('Patient AI chat API', () => {
         .post('/api/v1/ai/chat')
         .set('x-test-user', 'patient-a')
         .send({ message: 'đau đầu' });
-    upstream.mockRejectedValueOnce(new Error('internal-url'));
+    chatResponses.push(() => Promise.reject(new Error('internal-url')));
     const offline = await send().expect(503);
     expect(JSON.stringify(offline.body)).not.toContain('internal-url');
-    upstream.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    chatResponses.push(() => Promise.resolve(new Response(null, { status: 503 })));
     await send().expect(503);
-    upstream.mockResolvedValueOnce(new Response(null, { status: 500 }));
+    chatResponses.push(() => Promise.resolve(new Response(null, { status: 500 })));
     await send().expect(502);
-    upstream.mockResolvedValueOnce(Response.json({}));
+    chatResponses.push(() => Promise.resolve(Response.json({})));
     await send().expect(502);
-    upstream.mockRejectedValueOnce(
-      Object.assign(new Error('timeout'), { name: 'TimeoutError' }),
-    );
+    chatResponses.push(() => Promise.reject(Object.assign(new Error('timeout'), { name: 'TimeoutError' })));
     await send().expect(504);
   });
 });

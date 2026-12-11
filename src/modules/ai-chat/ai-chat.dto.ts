@@ -62,6 +62,19 @@ export class EmrDraftDto {
   medical_history?: string;
 }
 
+export class ClinicalAnalysisDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID('4')
+  patient_id: string;
+
+  @ApiProperty({ maxLength: 4000 })
+  @Transform(({ value }: { value: unknown }) => typeof value === 'string' ? value.trim() : value)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(4000)
+  question: string;
+}
+
 export interface BookingRecommendation {
   status: 'suggested' | 'no_specialty' | 'no_doctors' | 'unavailable';
   message: string;

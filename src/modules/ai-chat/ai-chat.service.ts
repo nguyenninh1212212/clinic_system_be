@@ -8,7 +8,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHash, randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomUUID } from 'node:crypto';
 import { RedisService } from '../../core/cache/redis-cache.service';
 import { AiChatRecommendationsService } from './ai-chat-recommendations.service';
 import { AiChatPatientContextService } from './ai-chat-patient-context.service';
@@ -30,10 +30,28 @@ export class AiChatService {
 
   // A public conversation ID is scoped to its authenticated owner. Never accept
   // or expose the AI service's actual session key in the patient API.
+  private conversationCipherKey(accountId: string): Buffer {
+    const secret = this.config.get<string>('AI_SERVICE_SYNC_SECRET') || '';
+    if (!secret) throw new ServiceUnavailableException('AI user synchronization is not configured.');
+    return createHash('sha256').update(JSON.stringify(['patient-chat', accountId, secret])).digest().subarray(0, 16);
+  }
+
   private sessionKey(accountId: string, conversationId: string): string {
-    return createHash('sha256')
-      .update(JSON.stringify(['patient-chat', accountId, conversationId]))
-      .digest('hex');
+    const cipher = createCipheriv('aes-128-ecb', this.conversationCipherKey(accountId), null);
+    cipher.setAutoPadding(false);
+    const bytes = Buffer.from(conversationId.replaceAll('-', ''), 'hex');
+    if (bytes.length !== 16) throw new BadGatewayException('Invalid public conversation ID.');
+    const hex = Buffer.concat([cipher.update(bytes), cipher.final()]).toString('hex');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  }
+
+  private publicConversationId(accountId: string, sessionId: string): string {
+    const decipher = createDecipheriv('aes-128-ecb', this.conversationCipherKey(accountId), null);
+    decipher.setAutoPadding(false);
+    const bytes = Buffer.from(sessionId.replaceAll('-', ''), 'hex');
+    if (bytes.length !== 16) throw new BadGatewayException('Invalid AI conversation ID.');
+    const hex = Buffer.concat([decipher.update(bytes), decipher.final()]).toString('hex');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   }
 
   private async request(
@@ -65,11 +83,11 @@ export class AiChatService {
     } catch (error) {
       if (signal?.aborted) throw error;
       if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-        throw new GatewayTimeoutException(`AI service request timed out: ${error.message}`);
+        this.logger.warn(`AI service request timed out for ${method} ${path}`);
+        throw new GatewayTimeoutException('AI service request timed out.');
       }
-      throw new ServiceUnavailableException(
-        `AI service connection failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      this.logger.warn(`AI service connection failed for ${method} ${path}`);
+      throw new ServiceUnavailableException('AI service is temporarily unavailable.');
     }
     if (!response.ok) {
       const rawBody = await response.text();
@@ -93,13 +111,14 @@ export class AiChatService {
       const requestId = typeof body?.error === 'object' && typeof body.error?.request_id === 'string'
         ? body.error.request_id
         : response.headers.get('x-request-id') || undefined;
+      const statusCode = response.status >= 500 && response.status !== 503 ? 502 : response.status;
       throw new HttpException({
-        statusCode: response.status,
+        statusCode,
         error: response.statusText || 'AI service error',
         message: upstreamMessage,
         ...(upstreamCode ? { upstreamCode } : {}),
         ...(requestId ? { requestId } : {}),
-      }, response.status);
+      }, statusCode);
     }
     if (response.status === 204) return null;
     try {
@@ -140,13 +159,16 @@ export class AiChatService {
   ): Promise<AiChatResponse> {
     await this.syncUser(accountId, principal);
     const conversationId = dto.conversation_id ?? randomUUID();
+    const aiConversationId = principal.accountType === 'PATIENT'
+      ? this.sessionKey(accountId, conversationId)
+      : conversationId;
     const authorizedContext = await this.patientContext?.getAuthorizedContext(
       accountId, dto.message, principal.accountType === 'PATIENT',
     );
     const availableSpecialties = await this.recommendations.listNames();
     const envelope = (await this.request('/chat', 'POST', {
       message: dto.message,
-      conversation_id: conversationId,
+      conversation_id: aiConversationId,
       available_specialties: availableSpecialties,
       use_rag: dto.use_rag ?? useRag,
       use_llm: principal.accountType === 'PATIENT' ? true : (dto.use_llm ?? true),
@@ -249,6 +271,17 @@ export class AiChatService {
     return this.request('/emr/draft', 'POST', dto, { Authorization: authorization }, signal) as Promise<{
       draft: Record<string, string | string[]>; model: string; review_required: true; saved: false;
     }>;
+  }
+
+  async analyzeClinicalContext(
+    accountId: string,
+    dto: { patient_id: string; question: string },
+    authorization: string,
+    principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string },
+    signal?: AbortSignal,
+  ) {
+    await this.syncUser(accountId, principal);
+    return this.request('/ai/clinical/analyze', 'POST', dto, { Authorization: authorization }, signal);
   }
 
   async processAudio(file: Express.Multer.File, mode: 'transcribe' | 'translate', authorization: string, targetLanguage = 'en', sourceLanguage = 'vi', signal?: AbortSignal) {
@@ -393,7 +426,9 @@ export class AiChatService {
     const response = await this.request('/conversations', 'GET', undefined, { Authorization: authorization }) as {
       data?: Array<{ id: string; title: string | null; created_at: string }>;
     } | null;
-    const conversations = response?.data ?? [];
+    const conversations = (response?.data ?? []).map((conversation) => principal.accountType === 'PATIENT'
+      ? { ...conversation, id: this.publicConversationId(accountId, conversation.id) }
+      : conversation);
     await this.writeCache(cacheKey, conversations, 15);
     return conversations;
   }
@@ -413,7 +448,7 @@ export class AiChatService {
     const params = new URLSearchParams({ limit: String(limit) });
     if (before) params.set('before', before);
     const response = await this.request(
-      `/conversations/${encodeURIComponent(conversationId)}/messages?${params.toString()}`,
+      `/conversations/${encodeURIComponent(principal.accountType === 'PATIENT' ? this.sessionKey(accountId, conversationId) : conversationId)}/messages?${params.toString()}`,
       'GET', undefined, { Authorization: authorization },
     ) as { data?: { messages: unknown[]; nextCursor: string | null; hasMore: boolean } } | null;
     const messages = response?.data ?? { messages: [], nextCursor: null, hasMore: false };
@@ -428,7 +463,8 @@ export class AiChatService {
     principal: { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string },
   ) {
     await this.syncUser(accountId, principal);
-    await this.request(`/conversations/${encodeURIComponent(conversationId)}`, 'DELETE', undefined, { Authorization: authorization });
+    const internalId = principal.accountType === 'PATIENT' ? this.sessionKey(accountId, conversationId) : conversationId;
+    await this.request(`/conversations/${encodeURIComponent(internalId)}`, 'DELETE', undefined, { Authorization: authorization });
     await this.invalidateConversationCache(accountId, conversationId);
     return { id: conversationId, deleted: true };
   }
@@ -482,7 +518,7 @@ export class AiChatService {
   ) {
     await this.syncUser(accountId, principal);
     await this.request(
-      `/conversations/${conversationId}`,
+      `/conversations/${this.sessionKey(accountId, conversationId)}`,
       'DELETE',
       undefined,
       { Authorization: authorization },

@@ -9,7 +9,7 @@ import { ApiResponse } from '../../core/base/api-response';
 import { JwtGuard } from '../../core/guards/jwt.guard';
 import { AccountActor } from '../../core/identity/account-type';
 import { UserRole } from '../../core/enums/commom.enum';
-import { AiChatDto, EmrDraftDto } from './ai-chat.dto';
+import { AiChatDto, ClinicalAnalysisDto, EmrDraftDto } from './ai-chat.dto';
 import { AiChatService } from './ai-chat.service';
 import { AiChatAsyncService } from './ai-chat-async.service';
 
@@ -154,6 +154,22 @@ export class DoctorAiChatController {
     return ApiResponse.ok(await this.chatService.chat(
       doctor.id, dto, req.headers.authorization ?? '', doctor, false, true, dto.document_ids ?? [],
     ));
+  }
+
+  @Post('clinical/analyze')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'TÃ³m táº¯t riÃªng bá»‡nh Ã¡n vÃ  kiáº¿n thá»©c y khoa cÃ³ trá»ng dáº«n' })
+  async clinicalAnalyze(@Req() req: AuthenticatedRequest, @Res({ passthrough: true }) response: Response,
+                        @Body() dto: ClinicalAnalysisDto) {
+    const actor = this.doctor(req);
+    const client = this.clientSignal(response);
+    try {
+      return ApiResponse.ok(await this.chatService.analyzeClinicalContext(
+        actor.id, dto, req.headers.authorization ?? '', actor, client.signal,
+      ));
+    } finally {
+      client.dispose();
+    }
   }
 
   @Post('async')
