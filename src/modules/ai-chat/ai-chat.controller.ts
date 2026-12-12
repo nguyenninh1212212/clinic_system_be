@@ -46,18 +46,11 @@ export class AiChatController {
     return req.user.id;
   }
 
-  @Post('upload')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 15 * 1024 * 1024 } }))
-  async upload(@Req() req: Request, @UploadedFile() file?: Express.Multer.File) {
-    if (!file) throw new ForbiddenException('Thiếu tệp đính kèm.');
-    return ApiResponse.ok(await this.chatService.uploadDocument(req.user!.id, file, req.headers.authorization ?? '', req.user as any));
-  }
-
   @Post()
   @HttpCode(200)
   @ApiOperation({ summary: 'Trao đổi triệu chứng và nhận gợi ý khoa khám' })
   async chat(@Req() req: Request, @Body() dto: AiChatDto) {
-    return ApiResponse.ok(await this.chatService.chat(this.owner(req), dto, req.headers.authorization ?? '', req.user as typeof req.user & { authVersion: number }, true, true, dto.document_ids ?? []));
+    return ApiResponse.ok(await this.chatService.chat(this.owner(req), dto, req.headers.authorization ?? '', req.user as typeof req.user & { authVersion: number }, true, true, []));
   }
 
   @Post('voice')
