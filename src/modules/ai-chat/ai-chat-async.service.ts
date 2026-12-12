@@ -11,7 +11,7 @@ import { AiChatService } from './ai-chat.service';
 const JOB_TTL_SECONDS = 900;
 type AiPrincipal = { email?: string; fullName: string; role: string; accountType: string; authVersion: number; staffCategory?: string };
 type JobPayload = { jobId: string; accountId: string; authorization: string; principal: AiPrincipal; dto: AiChatDto; allowBookingRecommendation: boolean; useRag: boolean; documentIds: string[] };
-type JobState = { jobId: string; accountId: string; status: 'queued' | 'processing' | 'completed' | 'failed' | 'cancelled'; createdAt: string; error?: string };
+type JobState = { jobId: string; accountId: string; status: 'queued' | 'processing' | 'completed' | 'failed' | 'cancelled'; createdAt: string; error?: string; progress?: { stage: string; label: string } };
 
 @Injectable()
 export class AiChatAsyncService implements OnModuleInit {
@@ -44,6 +44,9 @@ export class AiChatAsyncService implements OnModuleInit {
       await this.redis.del(payloadKey, this.stateKey(jobId));
       throw new ServiceUnavailableException('Could not queue the AI chat request', { cause: error });
     }
+    await this.sockets.emitToAccount(principal.accountType as AccountType, accountId, 'ai-chat:job', {
+      job_id: jobId, status: 'queued',
+    });
     return { job_id: jobId, status: state.status };
   }
 
@@ -55,7 +58,7 @@ export class AiChatAsyncService implements OnModuleInit {
     const result = state.status === 'completed'
       ? await this.redis.get(this.resultKey(jobId)).then((value) => value ? JSON.parse(value) as AiChatResponse : null)
       : null;
-    return { job_id: state.jobId, status: state.status, result, error: state.error };
+    return { job_id: state.jobId, status: state.status, result, error: state.error, progress: state.progress ?? null };
   }
 
   async cancel(accountId: string, jobId: string) {
@@ -71,6 +74,21 @@ export class AiChatAsyncService implements OnModuleInit {
       return { job_id: jobId, status: 'cancelled' as const };
     }
     return { job_id: jobId, status: state.status };
+  }
+
+  async reportProgress(jobId: string, stage: string, label: string) {
+    const [serialized, payloadRaw] = await Promise.all([
+      this.redis.getStrict(this.stateKey(jobId)),
+      this.redis.getStrict(this.payloadKey(jobId)),
+    ]);
+    if (!serialized || !payloadRaw) return;
+    const state = JSON.parse(serialized) as JobState;
+    if (state.status !== 'processing') return;
+    const payload = JSON.parse(payloadRaw) as JobPayload;
+    state.progress = { stage, label };
+    await this.redis.setStrict(this.stateKey(jobId), JSON.stringify(state), JOB_TTL_SECONDS);
+    await this.sockets.emitToAccount(payload.principal.accountType as AccountType, payload.accountId,
+      'ai-chat:progress', { job_id: jobId, stage, label });
   }
 
   private async processMessage(data: unknown) {
@@ -93,7 +111,11 @@ export class AiChatAsyncService implements OnModuleInit {
     cancellationMonitor.unref();
     try {
       const result = await this.chat.chat(payload.accountId, payload.dto, payload.authorization, payload.principal,
-        payload.allowBookingRecommendation, payload.useRag, payload.documentIds, controller.signal);
+        payload.allowBookingRecommendation, payload.useRag, payload.documentIds, controller.signal,
+        async (stage, label) => {
+          await this.sockets.emitToAccount(payload.principal.accountType as AccountType, payload.accountId,
+            'ai-chat:progress', { job_id: jobId, stage, label });
+        }, jobId);
       const current = await this.redis.getStrict(this.stateKey(jobId));
       if (controller.signal.aborted || (current && (JSON.parse(current) as JobState).status === 'cancelled')) return;
       await this.redis.setStrict(this.resultKey(jobId), JSON.stringify(result), JOB_TTL_SECONDS);
@@ -119,8 +141,15 @@ export class AiChatAsyncService implements OnModuleInit {
     if (status !== 'cancelled' && current && (JSON.parse(current) as JobState).status === 'cancelled') {
       return JSON.parse(current) as JobState;
     }
-    const state: JobState = { jobId: payload.jobId, accountId: payload.accountId, status, createdAt: new Date().toISOString(), ...(error ? { error } : {}) };
+    const previous = current ? JSON.parse(current) as JobState : undefined;
+    const state: JobState = { jobId: payload.jobId, accountId: payload.accountId, status,
+      createdAt: previous?.createdAt ?? new Date().toISOString(), ...(previous?.progress ? { progress: previous.progress } : {}), ...(error ? { error } : {}) };
     await this.redis.setStrict(this.stateKey(payload.jobId), JSON.stringify(state), JOB_TTL_SECONDS);
+    if (status === 'processing') {
+      await this.sockets.emitToAccount(payload.principal.accountType as AccountType, payload.accountId, 'ai-chat:job', {
+        job_id: payload.jobId, status,
+      });
+    }
     return state;
   }
 

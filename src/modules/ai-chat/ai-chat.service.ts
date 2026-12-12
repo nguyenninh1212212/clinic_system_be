@@ -156,6 +156,8 @@ export class AiChatService {
     useRag = true,
     documentIds: string[] = [],
     signal?: AbortSignal,
+    onProgress?: (stage: string, label: string) => Promise<void>,
+    workflowJobId?: string,
   ): Promise<AiChatResponse> {
     await this.syncUser(accountId, principal);
     const conversationId = dto.conversation_id ?? randomUUID();
@@ -166,6 +168,7 @@ export class AiChatService {
       accountId, dto.message, principal.accountType === 'PATIENT',
     );
     const availableSpecialties = await this.recommendations.listNames();
+    await onProgress?.('workflow', 'Đang chuyển yêu cầu vào workflow AI');
     const envelope = (await this.request('/chat', 'POST', {
       message: dto.message,
       conversation_id: aiConversationId,
@@ -175,7 +178,14 @@ export class AiChatService {
       thinking_mode: dto.thinking_mode ?? false,
       document_ids: documentIds,
       ...(authorizedContext ? { authorized_context: authorizedContext } : {}),
-    }, { Authorization: authorization, ...(authorizedContext ? { 'X-Service-Token': this.config.get<string>('AI_SERVICE_SYNC_SECRET') || '' } : {}) }, signal)) as {
+    }, {
+      Authorization: authorization,
+      ...(authorizedContext ? { 'X-Service-Token': this.config.get<string>('AI_SERVICE_SYNC_SECRET') || '' } : {}),
+      ...(onProgress ? {
+        'X-Workflow-Job-Id': workflowJobId || '',
+        'X-Workflow-Progress-Token': this.config.get<string>('AI_SERVICE_SYNC_SECRET') || '',
+      } : {}),
+    }, signal)) as {
       data?: {
         answer?: string;
         conversation_id?: string;

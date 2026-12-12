@@ -35,6 +35,10 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
   private connection: amqplib.ChannelModel | null = null;
   private channel: amqplib.ConfirmChannel | null = null;
   private isConnected = false;
+  private isConnecting = false;
+  private shuttingDown = false;
+  private reconnectTimer: NodeJS.Timeout | null = null;
+  private reconnectDelayMs = 1_000;
   private readonly pendingRpc = new Map<
     string,
     {
@@ -49,32 +53,79 @@ export class RabbitMQService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
+    this.shuttingDown = true;
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
     await this.disconnect();
   }
 
   private async connect(): Promise<void> {
-    const url = getRabbitMQUrl();
+    if (this.shuttingDown || this.isConnected || this.isConnecting) return;
+    this.isConnecting = true;
+    let connection: amqplib.ChannelModel | null = null;
+    let channel: amqplib.ConfirmChannel | null = null;
     try {
-      this.connection = await amqplib.connect(url);
-      this.channel = await this.connection.createConfirmChannel();
+      const url = getRabbitMQUrl();
+      connection = await amqplib.connect(url);
+      channel = await connection.createConfirmChannel();
+      this.connection = connection;
+      this.channel = channel;
 
-      this.connection.on('error', (err) => {
+      connection.on('error', (err) => {
+        if (this.connection !== connection) return;
         this.logger.error(`RabbitMQ connection error: ${err.message}`);
         this.isConnected = false;
+        this.scheduleReconnect();
       });
-      this.connection.on('close', () => {
+      connection.on('close', () => {
+        if (this.connection !== connection) return;
         this.logger.warn('RabbitMQ connection closed');
         this.isConnected = false;
+        this.channel = null;
+        this.connection = null;
+        this.rejectPendingRpc('RabbitMQ connection closed');
+        this.scheduleReconnect();
       });
 
       await this.setupTopology();
       await this.setupReplyConsumer();
       this.isConnected = true;
+      this.reconnectDelayMs = 1_000;
+      if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
       this.logger.log('✓ RabbitMQ connected & topology initialized');
     } catch (error: any) {
       this.logger.error(
         `✗ RabbitMQ connection failed: ${(error as { message: string }).message}`,
       );
+      this.isConnected = false;
+      this.channel = null;
+      this.connection = null;
+      await channel?.close().catch(() => undefined);
+      await connection?.close().catch(() => undefined);
+      this.scheduleReconnect();
+    } finally {
+      this.isConnecting = false;
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (this.shuttingDown || this.reconnectTimer) return;
+    const delay = this.reconnectDelayMs;
+    this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, 30_000);
+    this.logger.warn(`RabbitMQ reconnect scheduled in ${delay}ms`);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      void this.connect();
+    }, delay);
+    this.reconnectTimer.unref?.();
+  }
+
+  private rejectPendingRpc(message: string): void {
+    for (const [correlationId, pending] of this.pendingRpc) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error(message));
+      this.pendingRpc.delete(correlationId);
     }
   }
 
