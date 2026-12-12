@@ -98,6 +98,7 @@ export interface AiChatResponse {
   symptoms: string[];
   finished: boolean;
   llm_used: boolean;
+  agents?: string[];
   sources?: { document_id: string; filename: string; score?: number; verified?: boolean | null; source_status?: string }[];
   warning: string | null;
   triage?: {

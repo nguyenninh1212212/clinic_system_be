@@ -168,7 +168,7 @@ export class AiChatService {
       accountId, dto.message, principal.accountType === 'PATIENT',
     );
     const availableSpecialties = await this.recommendations.listNames();
-    await onProgress?.('workflow', 'Đang chuyển yêu cầu vào workflow AI');
+    await onProgress?.('workflow', 'Bộ điều phối đang tiếp nhận và phân loại yêu cầu');
     const envelope = (await this.request('/chat', 'POST', {
       message: dto.message,
       conversation_id: aiConversationId,
@@ -203,6 +203,7 @@ export class AiChatService {
       metadata?: {
         llm_used?: boolean;
         sources?: { document_id: string; filename: string; score: number; verified: boolean | null; source_status: string }[];
+        agents?: string[];
       };
     } | null;
     const structuredTriage = envelope?.data?.triage;
@@ -215,6 +216,7 @@ export class AiChatService {
           finished: false,
           llm_used: envelope?.metadata?.llm_used ?? true,
           sources: envelope?.metadata?.sources ?? [],
+          agents: envelope?.metadata?.agents ?? [],
           warning: null,
           triage: structuredTriage,
           department_triage: structuredTriage

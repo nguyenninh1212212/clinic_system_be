@@ -4,7 +4,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { AiChatAsyncService } from './ai-chat-async.service';
 
 const WORKFLOW_STAGES = new Set([
-  'workflow', 'access', 'rag', 'ocr', 'context', 'generation', 'saving',
+  'workflow', 'access', 'rag', 'ocr', 'context', 'generation', 'agents',
+  'specialist', 'review', 'saving',
 ]);
 
 @Controller('ai/assistant')
