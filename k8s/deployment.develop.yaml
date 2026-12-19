@@ -22,13 +22,11 @@ spec:
             requests:
               memory: "64Mi"
               cpu: "250m"
-            limits: 
+            limits:
               memory: "128Mi"
               cpu: "500m"
-            envFrom:
-              - configMapRef:
-                  name: clinic-backend-configs
-              - secretRef:
-                  name: clinic-backend-secrets
-         
-      
+          envFrom:
+            - configMapRef:
+                name: clinic-backend-configs
+            - secretRef:
+                name: clinic-backend-secrets

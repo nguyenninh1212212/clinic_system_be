@@ -45,6 +45,7 @@ lerna-debug.log*
 .env.local
 .env.development
 .env.production
+.env.k8s-secrets
 
 
 # temp directory
