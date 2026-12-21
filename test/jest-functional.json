@@ -1,0 +1,8 @@
+{
+  "rootDir": "..",
+  "testEnvironment": "node",
+  "testMatch": ["<rootDir>/test/functional/**/*.spec.js"],
+  "transform": {},
+  "testTimeout": 30000,
+  "clearMocks": true
+}

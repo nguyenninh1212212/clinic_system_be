@@ -12,13 +12,13 @@ import {
 import { BaseEntity } from '../../base/base.entity';
 import { Permission } from '../../permissions/entities/permission.entity';
 import { Position } from '../../positions/entities/position.entity';
-import { UserRole } from './../../../core/enums/commom.enum';
+import { StaffCategory, UserRole } from './../../../core/enums/commom.enum';
 import { UserProvider } from './user-provider.entity';
 
 @Entity('users')
 @Check(
   'CHK_users_role',
-  "role::text IN ('ADMIN', 'SUPER_ADMIN', 'MANAGER', 'STAFF', 'DOCTOR')",
+  "role::text IN ('ADMIN', 'SUPER_ADMIN', 'MANAGER', 'STAFF')",
 )
 export class User extends BaseEntity {
   @Column({ name: 'auth_version', type: 'int', default: 0 })
@@ -46,6 +46,9 @@ export class User extends BaseEntity {
 
   @Column({ type: 'enum', enum: UserRole, default: UserRole.STAFF })
   role: UserRole;
+  @Column({ name: 'staff_category', type: 'varchar', length: 30, default: StaffCategory.MEDICAL_STAFF })
+  staffCategory: StaffCategory;
+
   @Column({ name: 'position_id', nullable: true })
   positionId: number;
 

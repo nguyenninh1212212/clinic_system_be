@@ -6,6 +6,7 @@
   "private": true,
   "license": "UNLICENSED",
   "scripts": {
+    "test:functional": "jest --config test/jest-functional.json --runInBand",
     "build": "nest build",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "cross-env NODE_ENV=production node dist/main.js",
@@ -82,6 +83,7 @@
     "@types/passport-google-oauth20": "^2.0.17",
     "@types/supertest": "^7.0.0",
     "@types/ua-parser-js": "^0.7.39",
+    "autocannon": "^9.0.0",
     "eslint": "^9.18.0",
     "eslint-config-prettier": "^10.0.1",
     "eslint-plugin-prettier": "^5.2.2",

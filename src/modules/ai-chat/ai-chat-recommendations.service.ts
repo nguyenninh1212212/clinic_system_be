@@ -26,6 +26,15 @@ export class AiChatRecommendationsService {
     @InjectRepository(Doctor) private readonly doctors: Repository<Doctor>,
   ) {}
 
+  async listNames(): Promise<string[]> {
+    const rows = await this.specialties.find({
+      where: { isActive: true },
+      select: { name: true },
+      order: { name: 'ASC' },
+    });
+    return rows.map(({ name }) => name);
+  }
+
   async suggest(department: string): Promise<BookingRecommendation> {
     const specialties = await this.specialties.find({
       where: { isActive: true },

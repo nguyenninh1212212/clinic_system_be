@@ -20,6 +20,8 @@ import {
 import { CreateDoctorShiftDto } from './dto/doctor-shift.dto';
 import { DoctorShift } from './entities/doctor-shift.entity';
 import { Doctor } from './entities/doctor.entity';
+import { User } from '../users/entities/user.entity';
+import { StaffCategory, UserRole } from 'src/core/enums/commom.enum';
 
 @Injectable()
 export class DoctorsService {
@@ -111,7 +113,7 @@ export class DoctorsService {
     const [data, total] = await this.doctorRepo.findAndCount(options);
 
     const avatarBaseUrl = [
-      process.env.CLOUDINARY_URL?.replace(/\/+$/, ''),
+      (process.env.CLOUDINARY_ASSET_BASE_URL || process.env.CLOUDINARY_URL)?.replace(/\/+$/, ''),
       process.env.CLOUDINARY_NAME?.replace(/^\/+|\/+$/g, ''),
     ]
       .filter(Boolean)
@@ -144,7 +146,7 @@ export class DoctorsService {
     });
     if (!doctor) throw new NotFoundException(`Không tìm thấy bác sĩ ID: ${id}`);
     const avatarBaseUrl = [
-      process.env.CLOUDINARY_URL?.replace(/\/+$/, ''),
+      (process.env.CLOUDINARY_ASSET_BASE_URL || process.env.CLOUDINARY_URL)?.replace(/\/+$/, ''),
       process.env.CLOUDINARY_NAME?.replace(/^\/+|\/+$/g, ''),
     ]
       .filter(Boolean)
@@ -162,6 +164,8 @@ export class DoctorsService {
   }
 
   async create(dto: CreateDoctorDto) {
+    const user = await this.doctorRepo.manager.getRepository(User).findOne({ where: { id: dto.userId } });
+    if (!user) throw new NotFoundException('Tài khoản nhân sự không tồn tại');
     const existingUser = await this.doctorRepo.findOne({
       where: { userId: dto.userId },
     });
@@ -174,6 +178,8 @@ export class DoctorsService {
       throw new ConflictException(
         `Số chứng chỉ hành nghề "${dto.licenseNumber}" đã tồn tại`,
       );
+    await this.doctorRepo.manager.getRepository(User).update(dto.userId, { role: UserRole.STAFF, staffCategory: StaffCategory.DOCTOR });
+
     const saved = await this.doctorRepo.save(this.doctorRepo.create(dto));
     return this.findById(saved.id);
   }
@@ -191,6 +197,15 @@ export class DoctorsService {
           `Số chứng chỉ hành nghề "${dto.licenseNumber}" đã tồn tại`,
         );
     }
+    const nextUserId = dto.userId ?? existing.userId;
+    if (nextUserId !== existing.userId) {
+      const nextUser = await this.doctorRepo.manager.getRepository(User).findOne({ where: { id: nextUserId } });
+      if (!nextUser) throw new NotFoundException('Tài khoản nhân sự không tồn tại');
+      const assignedDoctor = await this.doctorRepo.findOne({ where: { userId: nextUserId } });
+      if (assignedDoctor && assignedDoctor.id !== id) throw new ConflictException('Tài khoản này đã thuộc về một bác sĩ khác');
+      await this.doctorRepo.manager.getRepository(User).update(existing.userId, { staffCategory: StaffCategory.MEDICAL_STAFF });
+      await this.doctorRepo.manager.getRepository(User).update(nextUserId, { role: UserRole.STAFF, staffCategory: StaffCategory.DOCTOR });
+    }
     await this.doctorRepo.update(id, dto);
     return this.findById(id);
   }
@@ -207,6 +222,8 @@ export class DoctorsService {
         `Không thể xóa bác sĩ đang có ${existing.appointments.length} cuộc hẹn`,
       );
     }
+    await this.doctorRepo.manager.getRepository(User).update(existing.userId, { staffCategory: StaffCategory.MEDICAL_STAFF });
+
     await this.doctorRepo.delete(id);
   }
 

@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name:  backend-deployment-clinic
+  namespace: clinic
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: clinic-backend
+  template:
+    metadata:
+      labels:
+        app: clinic-backend
+    spec:
+      containers:
+        - name: clinic-system-manager-backend
+          image: clinic-system-manager-backend:latest
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "250m"
+            limits:
+              memory: "128Mi"
+              cpu: "500m"
+          envFrom:
+            - configMapRef:
+                name: clinic-backend-configs
+            - secretRef:
+                name: clinic-backend-secrets

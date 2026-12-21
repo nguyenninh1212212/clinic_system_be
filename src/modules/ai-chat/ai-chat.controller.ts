@@ -7,11 +7,14 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  UploadedFile,
+  UseInterceptors,
   Req,
   UseGuards,
   UsePipes,
   ValidationPipe,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { ApiResponse } from '../../core/base/api-response';
@@ -47,7 +50,37 @@ export class AiChatController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Trao đổi triệu chứng và nhận gợi ý khoa khám' })
   async chat(@Req() req: Request, @Body() dto: AiChatDto) {
-    return ApiResponse.ok(await this.chatService.chat(this.owner(req), dto));
+    return ApiResponse.ok(await this.chatService.chat(this.owner(req), dto, req.headers.authorization ?? '', req.user as typeof req.user & { authVersion: number }, true, true, []));
+  }
+
+  @Post('voice')
+  @HttpCode(200)
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 * 1024 * 1024 } }))
+  @ApiOperation({ summary: 'Nhận lời nói của bệnh nhân, phân luồng và gợi ý đặt lịch' })
+  async voice(
+    @Req() req: Request,
+    @UploadedFile() file?: Express.Multer.File,
+    @Body('conversation_id') conversationId?: string,
+  ) {
+    const accountId = this.owner(req);
+    if (!file) throw new ForbiddenException('Thiếu tệp ghi âm.');
+    const actor = req.user as typeof req.user & { authVersion: number };
+    await this.chatService.syncUser(accountId, actor);
+    const transcription = await this.chatService.processAudio(file, 'transcribe', req.headers.authorization ?? '') as {
+      data?: { text?: string };
+    };
+    const recognizedText = transcription.data?.text?.trim();
+    if (!recognizedText) throw new ForbiddenException('Không nhận diện được nội dung lời nói.');
+    const response = await this.chatService.chat(
+      accountId,
+      { message: recognizedText, conversation_id: conversationId },
+      req.headers.authorization ?? '',
+      actor,
+      true,
+      true,
+      [],
+    );
+    return ApiResponse.ok({ ...response, recognized_text: recognizedText });
   }
 
   @Delete(':conversationId')
@@ -58,7 +91,7 @@ export class AiChatController {
     conversationId: string,
   ) {
     return ApiResponse.ok(
-      await this.chatService.reset(this.owner(req), conversationId),
+      await this.chatService.reset(this.owner(req), conversationId, req.headers.authorization ?? '', req.user as typeof req.user & { authVersion: number }),
     );
   }
 }

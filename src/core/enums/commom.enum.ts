@@ -33,7 +33,11 @@ export enum UserRole {
   SUPER_ADMIN = 'SUPER_ADMIN',
   STAFF = 'STAFF',
   GUEST = 'GUEST',
+}
+
+export enum StaffCategory {
   DOCTOR = 'DOCTOR',
+  MEDICAL_STAFF = 'MEDICAL_STAFF',
 }
 
 export enum AuthProvider {

@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { AuthProvider, UserRole } from 'src/core/enums/commom.enum';
+import { AuthProvider, StaffCategory, UserRole } from 'src/core/enums/commom.enum';
 import { AccountType, STAFF_ROLES } from 'src/core/identity/account-type';
 import { PasswordService } from 'src/core/identity/password.service';
 import { SessionService } from 'src/core/identity/session.service';
@@ -49,6 +49,7 @@ export class UsersService {
         email: true,
         password: true,
         role: true,
+        staffCategory: true,
         avatar: true,
         fullName: true,
         phone: true,
@@ -66,6 +67,7 @@ export class UsersService {
         username: true,
         password: true,
         role: true,
+        staffCategory: true,
         avatar: true,
         fullName: true,
         isActive: true,
@@ -82,6 +84,7 @@ export class UsersService {
         phone: true,
         password: true,
         role: true,
+        staffCategory: true,
         avatar: true,
         isActive: true,
         fullName: true,
@@ -107,6 +110,7 @@ export class UsersService {
       ...userDetails,
       password: hashedPassword,
       positionId: user.positionId,
+      staffCategory: user.role === UserRole.STAFF ? (user.staffCategory ?? StaffCategory.MEDICAL_STAFF) : StaffCategory.MEDICAL_STAFF,
     });
     if (permissionEntities) newUser.permissions = permissionEntities;
     const savedUser = await this.usersRepository.save(newUser);
@@ -134,10 +138,15 @@ export class UsersService {
     if (!existingUser) {
       throw new BadRequestException('Không tìm thấy người dùng');
     }
-    const { permissions, ...userDetails } = user;
+    const hasDoctorProfile = await this.usersRepository.manager.getRepository(Doctor).existsBy({ userId: id });
+    if (hasDoctorProfile && (user.role !== UserRole.STAFF || (user.staffCategory && user.staffCategory !== StaffCategory.DOCTOR))) {
+      throw new BadRequestException('Remove the doctor profile through doctor management before changing this category.');
+    }
+    const { permissions, staffCategory, ...userDetails } = user;
     await this.usersRepository.update(id, {
       ...userDetails,
       positionId: user.positionId,
+      staffCategory: user.role === UserRole.STAFF ? (staffCategory ?? existingUser.staffCategory ?? StaffCategory.MEDICAL_STAFF) : StaffCategory.MEDICAL_STAFF,
     });
     if (permissions !== undefined) {
       const userEntity = await this.usersRepository.findOne({
@@ -191,6 +200,7 @@ export class UsersService {
         fullName: true,
         email: true,
         role: true,
+        staffCategory: true,
         avatar: true,
         isActive: true,
         createdAt: true,
@@ -229,6 +239,7 @@ export class UsersService {
         'user.fullName',
         'user.email',
         'user.role',
+        'user.staffCategory',
         'user.positionId',
         'user.avatar',
         'user.isActive',
@@ -271,10 +282,11 @@ export class UsersService {
       fullName: user.fullName,
       email: user.email,
       role: user.role,
+      staffCategory: user.staffCategory,
       positionId: user.positionId,
       isActive: user.isActive,
       createdAt: user.createdAt,
-      avatar: `${process.env.CLOUDINARY_URL}/${process.env.CLOUDINARY_NAME}/${user.avatar}`,
+      avatar: `${process.env.CLOUDINARY_ASSET_BASE_URL || process.env.CLOUDINARY_URL}/${process.env.CLOUDINARY_NAME}/${user.avatar}`,
     }));
 
     return {

@@ -12,6 +12,9 @@ async function bootstrap() {
   app.connectMicroservice(
     getRabbitMQConsumerConfig(RABBITMQ_QUEUES.APPOINTMENT),
   );
+  app.connectMicroservice(
+    getRabbitMQConsumerConfig(RABBITMQ_QUEUES.NOTIFICATION),
+  );
   await app.startAllMicroservices();
   app.use(cookieParser());
   const swaggerConfig = new DocumentBuilder()

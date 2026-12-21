@@ -55,14 +55,12 @@ export class SessionService {
         'Tài khoản không hoạt động hoặc không hợp lệ',
       );
     }
-    account.avatar = `${process.env.CLOUDINARY_URL}/${process.env.CLOUDINARY_NAME}/${account.avatar}`;
+    account.avatar = `${process.env.CLOUDINARY_ASSET_BASE_URL || process.env.CLOUDINARY_URL}/${process.env.CLOUDINARY_NAME}/${account.avatar}`;
     return account;
   }
 
   publicAccount(account: User | PatientAccount, accountType: AccountType) {
-    const staff = [AccountType.STAFF, AccountType.DOCTOR].includes(accountType)
-      ? (account as User)
-      : undefined;
+    const staff = accountType === AccountType.STAFF ? (account as User) : undefined;
     return {
       id: account.id,
       email: account.email ?? '',
@@ -73,6 +71,7 @@ export class SessionService {
       avatar: account.avatar,
       accountType,
       role: accountType === AccountType.STAFF ? staff!.role : UserRole.USER,
+      ...(staff ? { staffCategory: staff.staffCategory } : {}),
       ...(staff
         ? {
             permissions: (staff.permissions || [])

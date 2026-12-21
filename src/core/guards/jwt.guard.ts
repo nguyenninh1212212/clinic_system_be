@@ -33,6 +33,5 @@ export class AnyAccountJwtGuard extends JwtGuard {
   protected readonly types = [
     AccountType.STAFF,
     AccountType.PATIENT,
-    AccountType.DOCTOR,
   ];
 }

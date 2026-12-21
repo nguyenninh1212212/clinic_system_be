@@ -6,6 +6,7 @@ export const RABBITMQ_EXCHANGES = {
 export const RABBITMQ_QUEUES = {
   NOTIFICATION: 'clinic.notification',
   APPOINTMENT: 'clinic.appointment',
+  AI_CHAT: 'clinic.ai-chat.jobs',
 } as const;
 
 export const RABBITMQ_ROUTING_KEYS = {
